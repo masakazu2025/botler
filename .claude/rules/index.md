@@ -2,6 +2,7 @@
 
 ## rule
 
+- `bml.md`：Build–Measure–Learn の分担
 - `git.md`：git と GitHub
 - `go110.md`：Agent を Go 1.10 で書く
 - `publish.md`：公開してよい内容
