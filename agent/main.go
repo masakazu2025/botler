@@ -10,6 +10,7 @@ import (
 
 func main() {
 	initInput()
+	loadKeyFile()
 	s := &server{input: realInput{}}
 	if err := s.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent:", err)
