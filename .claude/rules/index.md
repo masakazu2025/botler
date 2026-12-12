@@ -12,6 +12,7 @@
 
 - `build`：Build の渡し方と返し方の型
 - `issue`：仮説（またはテーマ）を issue にする手順と型
+- `hypothesis-docs`：仮説の記録（仮説・確かめ・学び）を残すフォルダーと型
 - `measure`：Measure の渡し方と返し方の型
 
 ## agent
