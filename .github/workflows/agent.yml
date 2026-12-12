@@ -1,0 +1,22 @@
+name: agent
+
+on:
+  pull_request:
+    paths: [agent/**, .github/scripts/go110.sh, .github/workflows/agent.yml]
+  push:
+    branches: [main]
+    paths: [agent/**, .github/scripts/go110.sh, .github/workflows/agent.yml]
+
+jobs:
+  go110:
+    # XP で動く実行ファイルを作れるのは Go 1.10 まで。ビルドとテストは Go 1.10 で、32 ビットと 64 ビットの両方
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7.1.0
+        if: hashFiles('agent/**/*.go') != ''
+        with:
+          go-version: "1.10.8"
+          cache: false
+      - run: bash .github/scripts/go110.sh
+        if: hashFiles('agent/**/*.go') != ''
