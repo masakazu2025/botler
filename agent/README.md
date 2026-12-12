@@ -1,6 +1,6 @@
 # Agent
 
-MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps` を受け、Windows の入力を `SendInput` で送る。Go 1.10・標準ライブラリだけ。
+MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`exec_command` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 ## tool
 
@@ -21,6 +21,15 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 実行の前に全体の形を確かめ、おかしければ一つも実行せずに、何番目の何がおかしいかを返す（isError）
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
+- `exec_command`：Windows のコマンドを 1 つ実行し、stdout・stderr・exit_code（errorlevel）を分けて返す。画面操作なしで reg・ipconfig・ping・dir・schtasks・start・PowerShell などを使うため。`run_steps` の手順には入れない
+  - 引数：`command`（必須、空は断る）、`shell`（`"cmd"` が初期値、`"powershell"`、それ以外は断る）、`timeout_sec`（整数 1〜600、初期値 30）
+  - cmd は `cmd.exe /s /c "<command>"`、powershell は `powershell.exe -NoProfile -NonInteractive -EncodedCommand ...`（UTF-8 出力にする前置きつき）。`CmdLine` で命令行を直接渡すので、`|`・`&`・`>`・`"` は崩れない。コンソールは出さない
+  - stdin は NUL。Agent 自身の stdin・stdout は子が引き継がないようにする。`pause` などは待たずに戻る
+  - 返すのは `exit_code`・`stdout`・`stderr` の見出しつきの文。終了コードが 0 以外でも実行できたなら isError にしない。isError は引数がおかしい・起動できない・時間切れ
+  - 出力は UTF-8 に直す。すでに正しい UTF-8 ならそのまま、そうでなければ OEM コードページ（`GetOEMCP`、日本語 Windows では CP932）として直す
+  - stdout・stderr は各 1 MB で切り、切ったことを返す（切ったあともパイプは読み捨てて子を止めない）
+  - 時間切れは子の木ごと Job Object で止め、それまでの出力と `timed_out: true` を返す（isError）。孫がパイプを握っていても、本体が終わって 1 秒で戻る
+  - GUI アプリは `start` を付けて起動する（付けないと終わるまで待つ）
 
 キーの呼び名と VK の対応表は呼ぶ側が持つ。Agent は VK だけを知っている。
 
