@@ -46,11 +46,38 @@ func oemToUTF8(b []byte) string {
 	return string(utf16.Decode(w))
 }
 
-// capBuf は先頭 max バイトだけ貯め、あとは捨てる（パイプは読み続ける）。
+// capBuf は先頭 max/2 バイトと末尾 max-max/2 バイトだけ貯め、間は捨てる（パイプは読み続ける）。
+// max が 0 なら全部貯める。
 type capBuf struct {
-	mu  sync.Mutex
-	b   []byte
-	cut bool
+	mu      sync.Mutex
+	max     int
+	head    []byte
+	tail    []byte
+	omitted int64
+}
+
+func (c *capBuf) add(p []byte) {
+	if c.max == 0 {
+		c.head = append(c.head, p...)
+		return
+	}
+	headMax, tailMax := c.max/2, c.max-c.max/2
+	if room := headMax - len(c.head); room > 0 {
+		if room > len(p) {
+			room = len(p)
+		}
+		c.head = append(c.head, p[:room]...)
+		p = p[room:]
+	}
+	if len(p) == 0 {
+		return
+	}
+	c.tail = append(c.tail, p...)
+	if over := len(c.tail) - tailMax; over > 0 {
+		c.omitted += int64(over)
+		n := copy(c.tail, c.tail[over:])
+		c.tail = c.tail[:n]
+	}
 }
 
 func (c *capBuf) drain(r io.Reader, done chan<- struct{}) {
@@ -60,12 +87,7 @@ func (c *capBuf) drain(r io.Reader, done chan<- struct{}) {
 		n, err := r.Read(buf)
 		if n > 0 {
 			c.mu.Lock()
-			room := maxOutputBytes - len(c.b)
-			if n > room {
-				c.cut = true
-				n = room
-			}
-			c.b = append(c.b, buf[:n]...)
+			c.add(buf[:n])
 			c.mu.Unlock()
 		}
 		if err != nil {
@@ -74,10 +96,10 @@ func (c *capBuf) drain(r io.Reader, done chan<- struct{}) {
 	}
 }
 
-func (c *capBuf) snapshot() ([]byte, bool) {
+func (c *capBuf) snapshot() capOut {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]byte(nil), c.b...), c.cut
+	return capOut{append([]byte(nil), c.head...), append([]byte(nil), c.tail...), c.omitted}
 }
 
 func noInherit(f *os.File) {
@@ -94,7 +116,7 @@ func runCommand(a execArgs) (execResult, error) {
 			return res, fmt.Errorf("powershell.exe が見つからない：%v", err)
 		}
 		cmd = exec.Command(ps)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + ps + `" -NoProfile -NonInteractive -EncodedCommand ` + powershellScript(a.command)}
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + ps + `" -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ` + powershellScript(a.command)}
 	} else {
 		if cmd.Path == "" || os.Getenv("ComSpec") == "" {
 			cmd = exec.Command("cmd.exe")
@@ -134,7 +156,7 @@ func runCommand(a execArgs) (execResult, error) {
 	outW.Close()
 	errW.Close()
 
-	var so, se capBuf
+	so, se := &capBuf{max: a.maxOutput}, &capBuf{max: a.maxOutput}
 	outDone, errDone := make(chan struct{}), make(chan struct{})
 	go so.drain(outR, outDone)
 	go se.drain(errR, errDone)
@@ -188,8 +210,7 @@ func runCommand(a execArgs) (execResult, error) {
 		syscall.CloseHandle(syscall.Handle(job))
 	}
 
-	res.stdout, res.stdoutCut = so.snapshot()
-	res.stderr, res.stderrCut = se.snapshot()
+	res.stdout, res.stderr, res.maxOutput = so.snapshot(), se.snapshot(), a.maxOutput
 	if !res.timedOut {
 		if ee, ok := werr.(*exec.ExitError); ok {
 			if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
