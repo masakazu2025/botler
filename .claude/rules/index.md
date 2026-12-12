@@ -10,7 +10,9 @@
 ## skill
 
 - `build`：Build の渡し方と返し方の型
+- `measure`：Measure の渡し方と返し方の型
 
 ## agent
 
 - `build-go110`：Go 1.10 で Agent を作る
+- `measure`：仮説の測り方で確かめる
