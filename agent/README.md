@@ -1,6 +1,6 @@
 # Agent
 
-MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps` を受け、Windows の入力を `SendInput` で送る。Go 1.10・標準ライブラリだけ。
+MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`exec_command` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 ## tool
 
@@ -21,6 +21,18 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 実行の前に全体の形を確かめ、おかしければ一つも実行せずに、何番目の何がおかしいかを返す（isError）
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
+- `exec_command`：Windows のコマンドを 1 つ実行し、stdout・stderr・exit_code（errorlevel）を分けて返す。画面操作なしで reg・ipconfig・ping・dir・schtasks・start・PowerShell などを使うため。`run_steps` の手順には入れない
+  - 引数：`command`（必須、空は断る）、`shell`（`"cmd"` が初期値、`"powershell"`、それ以外は断る）、`timeout_sec`（整数 1〜600、初期値 30）、`max_output_bytes`（整数、stdout・stderr それぞれの上限。初期値 65536、`0` は上限なし、負の数などは断る）
+  - cmd は `cmd.exe /s /c "<command>"`、powershell は `powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ...`（UTF-8 出力にする前置きは `command` と別の行に置く。Get-Item などの cmdlet のエラーの表示には前置きの行が混ざらない。`Write-Error` の表示には混ざる。`& { }` で包めば避けられるが、終了コードが 0 になってしまうので包まない）。`-OutputFormat Text` をつけても stderr は CLIXML（`#< CLIXML` と XML）のまま返ることがある。XML を読み解く処理は持たない。`CmdLine` で命令行を直接渡すので、`|`・`&`・`>`・`"` は崩れない。コンソールは出さない
+  - stdin は NUL。Agent 自身の stdin・stdout は子が引き継がないようにする。何も入力できない
+  - 返すのは `exit_code`・`stdout`・`stderr` の見出しつきの文。終了コードが 0 以外でも実行できたなら isError にしない。isError は引数がおかしい・起動できない・時間切れ
+  - 出力は UTF-8 に直す。すでに正しい UTF-8 ならそのまま、そうでなければ OEM コードページ（`GetOEMCP`、日本語 Windows では CP932）として直す
+  - stdout・stderr は `max_output_bytes` を超えたら、先頭の半分と末尾の半分を返し、間に省いたバイト数の印を入れる。切ったことは `stdout_truncated: true`・`stderr_truncated: true` で返す。末尾を見れば何を待っていたか（「(Yes/No)」など）が分かる。切ったあともパイプは読み続けて子を止めない。UTF-8 の判定・OEM からの変換は先頭と末尾それぞれで行い、UTF-8 の出力は境目の欠けた文字を落とす。CP932 の出力は境目の欠けた 2 バイト文字を見分けないので、境目に化けた文字が 1〜2 文字出ることがある
+  - 確認を出すコマンド（`/f` なしの `reg delete` など）は、stdin に何もつながないので聞き直しを続けることがあり、時間切れまで戻らない。`/f` など確認を飛ばすオプションを付けるのは、指示を出す側で対処する
+  - 時間切れは子の木ごと Job Object で止め、それまでの出力と `timed_out: true` を返す（isError）。本体が終わって（時間切れなら止めて）から約 1 秒で、stdout・stderr のどちらの待ちも打ち切って戻る
+  - `start` などで起動され、cmd より長生きするプロセスがパイプを握っていても、本体が終わってから約 1 秒で戻る。その約 1 秒のあいだに出た出力は結果に混ざることがあり、そのあとに出た出力は受け取らない（読む端を閉じる）
+  - コンソールのプログラムを `start /b` で動かすときは、出力を `> nul 2>&1` やファイルに向ける（Agent が読む端を閉じたあとに書き込むと失敗するため）
+  - GUI アプリは `start` を付けて起動する（付けないと終わるまで待つ）
 
 キーの呼び名と VK の対応表は呼ぶ側が持つ。Agent は VK だけを知っている。
 

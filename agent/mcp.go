@@ -175,6 +175,20 @@ func toolList() []interface{} {
 				"required": []string{"steps"},
 			},
 		},
+		map[string]interface{}{
+			"name":        "exec_command",
+			"description": "Windows のコマンドを 1 つ実行し、stdout・stderr・exit_code（errorlevel）を分けて返す。画面操作なしで、レジストリ（reg）・ipconfig・ping・dir・schtasks・アプリ起動（start）・PowerShell などに使う。shell が cmd（初期値）なら cmd.exe /c で渡すので、dir や start などの内部コマンドと | & > \" も使える。powershell なら powershell.exe -NoProfile -NonInteractive で実行する。stdin は空（NUL）で何も入力できない。コンソールは出さない。終了コードが 0 以外でも、実行できたなら isError にはしない（exit_code を見る）。isError になるのは、引数がおかしい・起動できない・時間切れのとき。時間切れ（timeout_sec 秒）ではプロセスの木ごと止め、それまでの出力を返す。stdout・stderr は max_output_bytes（初期値 65536、0 は上限なし）を超えると先頭と末尾だけを返し（間は省いた印つき）、切ったことを返す。確認を出すコマンド（/f なしの reg delete など）は聞き直しを続けて時間切れまで戻らないことがあるので、/f など確認を飛ばすオプションを付ける。出力は UTF-8 に直して返す（日本語 Windows の OEM コードページも読める）。GUI アプリは start を付けて起動する（付けないと終わるまで待つ）。",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"command":          map[string]interface{}{"type": "string", "description": "実行するコマンド（空は不可）"},
+					"shell":            map[string]interface{}{"type": "string", "enum": []string{"cmd", "powershell"}, "description": "cmd（初期値）か powershell"},
+					"timeout_sec":      map[string]interface{}{"type": "integer", "minimum": minTimeoutSec, "maximum": maxTimeoutSec, "description": "時間切れまでの秒数（初期値 30、1〜600）"},
+					"max_output_bytes": map[string]interface{}{"type": "integer", "minimum": 0, "description": "stdout・stderr それぞれの上限バイト数（初期値 65536、0 は上限なし）。超えたら先頭と末尾を返す"},
+				},
+				"required": []string{"command"},
+			},
+		},
 	}
 }
 
@@ -229,6 +243,8 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 		return toolResult("focused "+t, false)
 	case "run_steps":
 		return s.runSteps(args)
+	case "exec_command":
+		return s.execCommand(args)
 	}
 	return toolResult("知らない tool："+name, true)
 }
