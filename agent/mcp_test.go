@@ -11,6 +11,12 @@ import (
 type fakeInput struct {
 	clicks [][2]int
 	keys   []keyCombo
+	focus  []string
+}
+
+func (f *fakeInput) FocusWindow(title string) (string, error) {
+	f.focus = append(f.focus, title)
+	return "T:" + title, nil
 }
 
 func (f *fakeInput) Click(x, y int) error { f.clicks = append(f.clicks, [2]int{x, y}); return nil }
@@ -53,8 +59,8 @@ func TestInitializeAndList(t *testing.T) {
 		t.Error("protocolVersion を返していない")
 	}
 	tools := r[1]["result"].(map[string]interface{})["tools"].([]interface{})
-	if len(tools) != 2 {
-		t.Errorf("tool は 2 つ：%v", tools)
+	if len(tools) != 3 {
+		t.Errorf("tool は 3 つ：%v", tools)
 	}
 	if r[2]["error"].(map[string]interface{})["code"].(float64) != -32601 {
 		t.Error("-32601 のはず")
@@ -124,4 +130,62 @@ func TestInputSize(t *testing.T) {
 	if unsafe.Sizeof(mouseInput{}) != want || unsafe.Sizeof(keyInput{}) != want {
 		t.Errorf("INPUT の大きさ：mouse=%d key=%d want=%d", unsafe.Sizeof(mouseInput{}), unsafe.Sizeof(keyInput{}), want)
 	}
+}
+
+func TestMatchWindows(t *testing.T) {
+	wins := []winInfo{{1, "メモ帳 - a.txt"}, {2, "Notepad++ - b"}, {3, "Calc"}, {4, "NOTES"}}
+	if m := matchWindows(wins, "notepad"); len(m) != 1 || m[0].hwnd != 2 {
+		t.Errorf("notepad: %v", m)
+	}
+	if m := matchWindows(wins, "メモ"); len(m) != 1 || m[0].hwnd != 1 {
+		t.Errorf("メモ: %v", m)
+	}
+	if m := matchWindows(wins, "NOTE"); len(m) != 2 {
+		t.Errorf("NOTE: %v", m)
+	}
+	if m := matchWindows(wins, "zzz"); len(m) != 0 {
+		t.Errorf("zzz: %v", m)
+	}
+}
+
+func TestPickWindow(t *testing.T) {
+	wins := []winInfo{{1, "Notepad - a"}, {2, "Notepad - b"}, {3, "Calc"}}
+	if w, err := pickWindow(wins, "calc"); err != nil || w.hwnd != 3 {
+		t.Errorf("calc: %v %v", w, err)
+	}
+	if _, err := pickWindow(wins, "zzz"); err == nil || !strings.Contains(err.Error(), "見つからない") {
+		t.Errorf("zzz: %v", err)
+	}
+	_, err := pickWindow(wins, "notepad")
+	if err == nil || !strings.Contains(err.Error(), "Notepad - a") || !strings.Contains(err.Error(), "Notepad - b") {
+		t.Errorf("notepad: %v", err)
+	}
+	if _, err := pickWindow(wins, " "); err == nil {
+		t.Error("空の title は断る")
+	}
+}
+
+func TestFocusWindowTool(t *testing.T) {
+	f := &fakeInput{}
+	res := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"focus_window","arguments":{"title":"メモ"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"focus_window","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/list"}
+`)
+	if len(f.focus) != 1 || f.focus[0] != "メモ" {
+		t.Errorf("focus: %v", f.focus)
+	}
+	if res[0]["result"].(map[string]interface{})["isError"] != false {
+		t.Errorf("1: %v", res[0])
+	}
+	if res[1]["result"].(map[string]interface{})["isError"] != true {
+		t.Errorf("2: %v", res[1])
+	}
+	if !strings.Contains(string(mustJSON(res[2])), "focus_window") {
+		t.Errorf("tools/list に focus_window がない")
+	}
+}
+
+func mustJSON(v interface{}) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }

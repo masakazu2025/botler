@@ -12,6 +12,17 @@ var (
 	procSendInput    = user32.NewProc("SendInput")
 	procSetCursorPos = user32.NewProc("SetCursorPos")
 	procSetDPIAware  = user32.NewProc("SetProcessDPIAware")
+
+	procEnumWindows         = user32.NewProc("EnumWindows")
+	procIsWindowVisible     = user32.NewProc("IsWindowVisible")
+	procGetWindowTextLenW   = user32.NewProc("GetWindowTextLengthW")
+	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
+	procIsIconic            = user32.NewProc("IsIconic")
+	procShowWindow          = user32.NewProc("ShowWindow")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	procBringWindowToTop    = user32.NewProc("BringWindowToTop")
+	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
+	procGetAncestor         = user32.NewProc("GetAncestor")
 )
 
 const (
@@ -108,4 +119,94 @@ func (realInput) PressKey(k keyCombo) error {
 		}
 	}
 	return err
+}
+
+const (
+	swRestore   = 9
+	gaRootOwner = 3
+	vkMenu      = 0x12
+)
+
+// enumCallback は EnumWindows に渡す関数。作ったぶんは解放できないので 1 つだけ作る。
+var (
+	enumWins     []winInfo
+	enumCallback = syscall.NewCallback(func(hwnd, lparam uintptr) uintptr {
+		if v, _, _ := procIsWindowVisible.Call(hwnd); v == 0 {
+			return 1
+		}
+		n, _, _ := procGetWindowTextLenW.Call(hwnd)
+		if n == 0 {
+			return 1
+		}
+		buf := make([]uint16, n+1)
+		got, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if got == 0 {
+			return 1
+		}
+		enumWins = append(enumWins, winInfo{hwnd: hwnd, title: syscall.UTF16ToString(buf)})
+		return 1
+	})
+)
+
+func listWindows() ([]winInfo, error) {
+	enumWins = nil
+	if r, _, e := procEnumWindows.Call(enumCallback, 0); r == 0 {
+		return nil, fmt.Errorf("EnumWindows が失敗した：%v", e)
+	}
+	res := enumWins
+	enumWins = nil
+	return res, nil
+}
+
+func rootOwner(hwnd uintptr) uintptr {
+	r, _, _ := procGetAncestor.Call(hwnd, gaRootOwner)
+	if r == 0 {
+		return hwnd
+	}
+	return r
+}
+
+// isForeground は、前面のウィンドウが hwnd（またはそのルート所有者の配下）かを返す。
+func isForeground(hwnd uintptr) bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	if fg == 0 {
+		return false
+	}
+	return fg == hwnd || rootOwner(fg) == rootOwner(hwnd)
+}
+
+func waitForeground(hwnd uintptr) bool {
+	for i := 0; i < 10; i++ {
+		if isForeground(hwnd) {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
+}
+
+func (realInput) FocusWindow(title string) (string, error) {
+	wins, err := listWindows()
+	if err != nil {
+		return "", err
+	}
+	w, err := pickWindow(wins, title)
+	if err != nil {
+		return "", err
+	}
+	if r, _, _ := procIsIconic.Call(w.hwnd); r != 0 {
+		procShowWindow.Call(w.hwnd, swRestore)
+	}
+	procSetForegroundWindow.Call(w.hwnd)
+	if !waitForeground(w.hwnd) {
+		// 前面化を断られたときは、ALT を押して離してから、もう一度出す
+		sendKey(vkMenu, false)
+		sendKey(vkMenu, true)
+		procSetForegroundWindow.Call(w.hwnd)
+		procBringWindowToTop.Call(w.hwnd)
+		if !waitForeground(w.hwnd) {
+			return "", fmt.Errorf("前面に出せなかった：%s", w.title)
+		}
+	}
+	return w.title, nil
 }
