@@ -9,8 +9,8 @@
 
 ## skill
 
-まだない
+- `build`：Build の渡し方と返し方の型
 
 ## agent
 
-まだない
+- `build-go110`：Go 1.10 で Agent を作る
