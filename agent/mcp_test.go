@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -59,8 +61,8 @@ func TestInitializeAndList(t *testing.T) {
 		t.Error("protocolVersion を返していない")
 	}
 	tools := r[1]["result"].(map[string]interface{})["tools"].([]interface{})
-	if len(tools) != 3 {
-		t.Errorf("tool は 3 つ：%v", tools)
+	if len(tools) != 4 {
+		t.Errorf("tool は 4 つ：%v", tools)
 	}
 	if r[2]["error"].(map[string]interface{})["code"].(float64) != -32601 {
 		t.Error("-32601 のはず")
@@ -188,4 +190,111 @@ func TestFocusWindowTool(t *testing.T) {
 func mustJSON(v interface{}) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+func runSteps(t *testing.T, f *fakeInput, steps string) (string, bool) {
+	t.Helper()
+	args := `{"steps":` + steps + `}`
+	r := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_steps","arguments":`+args+`}}`+"\n")
+	res := r[0]["result"].(map[string]interface{})
+	text := res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
+	return text, res["isError"].(bool)
+}
+
+func TestRunStepsBadShape(t *testing.T) {
+	long := "[" + strings.Repeat(`{"wait_ms":1},`, 100) + `{"wait_ms":1}]`
+	cases := []struct{ name, steps, want string }{
+		{"空", `[]`, "空"},
+		{"101 個", long, "101"},
+		{"配列でない", `{"click":{}}`, "配列"},
+		{"null", `null`, "steps"},
+		{"キー 0 個", `[{"wait_ms":1},{}]`, "2 番目"},
+		{"キー 2 個", `[{"wait_ms":1,"click":{"x":1,"y":2}}]`, "1 番目"},
+		{"知らないキー", `[{"wait_ms":1},{"wait_ms":1},{"drag":1}]`, "3 番目"},
+		{"オブジェクトでない", `[1]`, "1 番目"},
+		{"click の型", `[{"click":{"x":"a","y":2}}]`, "click"},
+		{"click の欠け", `[{"click":{"x":1}}]`, "click"},
+		{"press_key の型", `[{"press_key":5}]`, "press_key"},
+		{"press_key の名前", `[{"wait_ms":1},{"press_key":"Tab"}]`, "2 番目"},
+		{"focus_window の型", `[{"focus_window":1}]`, "focus_window"},
+		{"focus_window が空", `[{"focus_window":" "}]`, "空"},
+		{"wait_ms が負", `[{"wait_ms":-1}]`, "0〜10000"},
+		{"wait_ms が大きい", `[{"wait_ms":10001}]`, "0〜10000"},
+		{"wait_ms が小数", `[{"wait_ms":1.5}]`, "整数"},
+	}
+	for _, c := range cases {
+		f := &fakeInput{}
+		text, isErr := runSteps(t, f, c.steps)
+		if !isErr || !strings.Contains(text, c.want) || !strings.Contains(text, "実行していない") {
+			t.Errorf("%s：isErr=%v text=%q", c.name, isErr, text)
+		}
+		if len(f.clicks)+len(f.keys)+len(f.focus) != 0 {
+			t.Errorf("%s：形がおかしいのに実行した", c.name)
+		}
+	}
+	// 前の手順が正しくても、後ろがおかしければ一つも実行しない
+	f := &fakeInput{}
+	runSteps(t, f, `[{"click":{"x":1,"y":2}},{"press_key":"zzz"}]`)
+	if len(f.clicks) != 0 {
+		t.Error("click を実行してしまった")
+	}
+}
+
+func TestRunStepsOK(t *testing.T) {
+	f := &fakeInput{}
+	text, isErr := runSteps(t, f, `[{"focus_window":"もどき"},{"click":{"x":10,"y":20}},{"wait_ms":0},{"press_key":"VK_CONTROL+VK_A"}]`)
+	if isErr || !strings.Contains(text, "4 個の手順をすべて実行した") || !strings.Contains(text, "focused T:もどき") {
+		t.Errorf("isErr=%v text=%q", isErr, text)
+	}
+	if len(f.focus) != 1 || len(f.clicks) != 1 || len(f.keys) != 1 {
+		t.Errorf("focus=%v clicks=%v keys=%v", f.focus, f.clicks, f.keys)
+	}
+}
+
+func TestRunStepsWait(t *testing.T) {
+	var slept []time.Duration
+	f := &fakeInput{}
+	s := &server{input: f, sleep: func(d time.Duration) { slept = append(slept, d) }}
+	res := s.runSteps([]byte(`{"steps":[{"wait_ms":200},{"wait_ms":0}]}`))
+	if res["isError"].(bool) || len(slept) != 2 || slept[0] != 200*time.Millisecond || slept[1] != 0 {
+		t.Errorf("slept=%v res=%v", slept, res)
+	}
+}
+
+type failInput struct {
+	fakeInput
+	failClick bool
+}
+
+func (f *failInput) Click(x, y int) error {
+	if f.failClick {
+		return fmt.Errorf("だめ")
+	}
+	return f.fakeInput.Click(x, y)
+}
+
+func (f *failInput) FocusWindow(title string) (string, error) {
+	return "", fmt.Errorf("見つからない：%q", title)
+}
+
+func TestRunStepsStopsOnFailure(t *testing.T) {
+	f := &failInput{failClick: true}
+	s := &server{input: f}
+	res := s.runSteps([]byte(`{"steps":[{"press_key":"VK_A"},{"click":{"x":1,"y":2}},{"press_key":"VK_B"}]}`))
+	text := res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
+	if !res["isError"].(bool) || !strings.Contains(text, "2 番目") || !strings.Contains(text, "だめ") ||
+		!strings.Contains(text, `"x": 1`) || !strings.Contains(text, "済んだ手順：1 個") {
+		t.Errorf("text=%q", text)
+	}
+	if len(f.keys) != 1 {
+		t.Errorf("失敗のあとも実行した：keys=%v", f.keys)
+	}
+
+	f2 := &failInput{}
+	s = &server{input: f2}
+	res = s.runSteps([]byte(`{"steps":[{"focus_window":"x"},{"press_key":"VK_B"}]}`))
+	text = res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
+	if !res["isError"].(bool) || !strings.Contains(text, "1 番目") || !strings.Contains(text, "済んだ手順：0 個") || len(f2.keys) != 0 {
+		t.Errorf("text=%q", text)
+	}
 }
