@@ -134,11 +134,11 @@ func toolList() []interface{} {
 		},
 		map[string]interface{}{
 			"name":        "press_key",
-			"description": "キーを 1 回に 1 キー押して離す。例：\"T\"、\"3\"、\"Tab\"、\"Enter\"、\"Ctrl+A\"。修飾キーは Ctrl・Shift・Alt・Win。文字を打つのではなくキーを押すので、\"T\" は小文字の t になる。大文字や記号は \"Shift+T\" のように修飾キーを付ける。",
+			"description": "キーを 1 回に 1 キー押して離す。key は VK_XX（Windows の仮想キー名。例 VK_F11、VK_RETURN、VK_A）か 16 進（例 0x7A）で書く。+ でつなぐと、最後以外は押しっぱなしにするキーで、最後が押して離すキー（例 VK_CONTROL+VK_A、0x11+0x41）。大文字・小文字は区別しない。名前（Tab、Ctrl など）や 10 進は受けない。VK_A〜VK_Z と VK_0〜VK_9 は公式にはないが受ける。文字を打つのではなくキーを押すので、VK_T は小文字の t になる。大文字は VK_SHIFT+VK_T のように書く。",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"key": map[string]interface{}{"type": "string", "description": "キー名。組み合わせは + でつなぐ。大文字は Shift+T のように書く"},
+					"key": map[string]interface{}{"type": "string", "description": "VK_XX か 16 進（0x01〜0xFE）。組み合わせは + でつなぐ（例 VK_CONTROL+VK_A、0x11+0x41）"},
 				},
 				"required": []string{"key"},
 			},

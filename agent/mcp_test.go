@@ -64,14 +64,14 @@ func TestInitializeAndList(t *testing.T) {
 func TestToolsCall(t *testing.T) {
 	f := &fakeInput{}
 	r := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"click","arguments":{"x":10,"y":20}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"Ctrl+a"}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"Foo"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"vk_control+VK_a"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"Tab"}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"click","arguments":{"x":1}}}
 `)
 	if len(f.clicks) != 1 || f.clicks[0] != [2]int{10, 20} {
 		t.Errorf("clicks=%v", f.clicks)
 	}
-	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != vkCtrl {
+	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != 0x11 {
 		t.Errorf("keys=%v", f.keys)
 	}
 	isErr := func(i int) bool { return r[i]["result"].(map[string]interface{})["isError"].(bool) }
@@ -82,8 +82,9 @@ func TestToolsCall(t *testing.T) {
 
 func TestParseKey(t *testing.T) {
 	cases := map[string]uint16{
-		"T": 'T', "t": 'T', "3": '3', "Tab": vkTab, "Enter": vkReturn, "Escape": vkEscape,
-		"Backspace": vkBack, "Delete": vkDelete, "Left": vkLeft, "Down": vkDown, "Space": vkSpace,
+		"VK_F11": 0x7A, "0x7A": 0x7A, "0x7a": 0x7A, "vk_return": 0x0D, "VK_A": 'A', "vk_z": 'Z', "VK_3": '3',
+		"VK_TAB": 0x09, "VK_F24": 0x87, "VK_NUMPAD0": 0x60, "VK_OEM_1": 0xBA, "VK_LCONTROL": 0xA2,
+		"0x01": 0x01, "0xFE": 0xFE, "0X41": 0x41,
 	}
 	for s, want := range cases {
 		c, err := parseKey(s)
@@ -91,19 +92,24 @@ func TestParseKey(t *testing.T) {
 			t.Errorf("%q: %v %v", s, c, err)
 		}
 	}
-	c, err := parseKey("Ctrl+Shift+Tab")
-	if err != nil || len(c.Mods) != 2 || c.Mods[0] != vkCtrl || c.Mods[1] != vkShift || c.Key != vkTab {
-		t.Errorf("combo: %v %v", c, err)
+	for s, mods := range map[string][]uint16{
+		"VK_CONTROL+VK_A":          {0x11},
+		"0x11+0x41":                {0x11},
+		"VK_SHIFT+0x41":            {0x10},
+		"VK_CONTROL+VK_SHIFT+0x41": {0x11, 0x10},
+	} {
+		c, err := parseKey(s)
+		if err != nil || c.Key != 0x41 || len(c.Mods) != len(mods) {
+			t.Errorf("%q: %v %v", s, c, err)
+			continue
+		}
+		for i := range mods {
+			if c.Mods[i] != mods[i] {
+				t.Errorf("%q: mods=%v", s, c.Mods)
+			}
+		}
 	}
-	c, err = parseKey("Win+R")
-	if err != nil || len(c.Mods) != 1 || c.Mods[0] != 0x5B || c.Key != 'R' {
-		t.Errorf("Win+R: %v %v", c, err)
-	}
-	c, err = parseKey("WIN+r")
-	if err != nil || len(c.Mods) != 1 || c.Mods[0] != vkLWin || c.Key != 'R' {
-		t.Errorf("WIN+r: %v %v", c, err)
-	}
-	for _, bad := range []string{"", "Foo", "Ctrl+", "Meta+A", "ab"} {
+	for _, bad := range []string{"Tab", "Ctrl+A", "A", "3", "65", "0x00", "0x1FF", "0xFF", "0x", "VK_NOPE", "VK_A+", "+VK_A", "++", "", "VK_CONTROL+Ctrl+VK_A"} {
 		if _, err := parseKey(bad); err == nil {
 			t.Errorf("%q はエラーのはず", bad)
 		}
