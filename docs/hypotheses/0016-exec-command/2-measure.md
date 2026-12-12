@@ -37,3 +37,18 @@ Build が置いた `local/botler-agent.exe` を、Python の台本から MCP（s
   - CP932 の出力を先頭と末尾で切ると、境目に化けた文字が 1〜2 文字出る（例：末尾が `{語テスト995`）。README の「境目の欠けた文字は落とす」は CP932 では合っていない。UTF-8（PowerShell）の境目はきれいだった
   - `/f` なしの `reg delete` の聞き直しは、5〜8 秒で 4〜7 MB の出力になる。切って返すが、Agent は読み続けるので CPU とメモリを使う
   - Windows 11 のメモ帳は、explorer の子として別のプロセスで起動し、もう 1 つ子を作る
+
+## 3 回目：パイプの待ちを締め切りの時刻にしたあと、ひととおり
+- 指示：`start "" notepad` を 5 回続けて送り、続けて `echo ok`。`start "" /b ping -n 10 127.0.0.1` と、`> nul 2>&1` を付けた形。ほかは 2 回目と同じ項目（reg・ipconfig・ping・dir・schtasks・PowerShell・`pause`・`/f` なしの reg delete・`max_output_bytes`・記号・時間切れ）
+- 結果：**当たり**。測り方の項目はすべて期待どおり
+  - `start "" notepad`：5 回とも exit_code 0 で戻り、メモ帳が開いた。秒数は 0.5〜1.3 秒（3 回回して同じ傾向）。本体が終わったあと約 1 秒待ってから戻っている。続けて送った `echo ok` は 0.1 秒で返った
+  - `start "" /b ping`：素のままも `> nul 2>&1` 付きも 1.1 秒で戻り、続くコマンドもすぐ返った
+  - `/f` なしの reg delete：5.0 秒で時間切れとして戻り、約 4.8 MB を省いて、末尾に「(Yes/No)」が見えた
+  - `max_output_bytes`：省略・0・200 とも 2 回目と同じく効いた
+  - 時間切れ：`ping -n 60` を timeout_sec 5 で、5.0 秒で戻り、ping.exe は残らなかった
+  - reg・ipconfig・ping・dir・schtasks・PowerShell（CLIXML のまま、エラーの文は読める）・`pause`・記号：期待どおり
+- 要点
+  - `start` で起動したメモ帳は、Agent を終わらせたあとも残った（1 回の起動でプロセスが 2 つできる）
+  - `start /b` で起動したものの出力は、本体が終わってから約 1 秒のあいだに出た分だけ、結果に混ざる。README の「start で起動したものの出力は受け取らない」とは少しずれる
+  - PowerShell のエラーの「発生場所 行:4」は、Agent が前に付けた設定の行のぶんだけ、利用者の書いた行の番号とずれる
+  - `/f` なしの reg delete は、5 秒で約 4.8 MB を出し続ける。そのあいだ Agent は読み続ける
