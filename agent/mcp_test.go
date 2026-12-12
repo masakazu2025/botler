@@ -95,7 +95,15 @@ func TestParseKey(t *testing.T) {
 	if err != nil || len(c.Mods) != 2 || c.Mods[0] != vkCtrl || c.Mods[1] != vkShift || c.Key != vkTab {
 		t.Errorf("combo: %v %v", c, err)
 	}
-	for _, bad := range []string{"", "Foo", "Ctrl+", "Win+A", "ab"} {
+	c, err = parseKey("Win+R")
+	if err != nil || len(c.Mods) != 1 || c.Mods[0] != 0x5B || c.Key != 'R' {
+		t.Errorf("Win+R: %v %v", c, err)
+	}
+	c, err = parseKey("WIN+r")
+	if err != nil || len(c.Mods) != 1 || c.Mods[0] != vkLWin || c.Key != 'R' {
+		t.Errorf("WIN+r: %v %v", c, err)
+	}
+	for _, bad := range []string{"", "Foo", "Ctrl+", "Meta+A", "ab"} {
 		if _, err := parseKey(bad); err == nil {
 			t.Errorf("%q はエラーのはず", bad)
 		}

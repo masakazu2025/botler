@@ -134,7 +134,7 @@ func toolList() []interface{} {
 		},
 		map[string]interface{}{
 			"name":        "press_key",
-			"description": "キーを 1 回に 1 キー押して離す。例：\"T\"、\"3\"、\"Tab\"、\"Enter\"、\"Ctrl+A\"。修飾キーは Ctrl・Shift・Alt。文字を打つのではなくキーを押すので、\"T\" は小文字の t になる。大文字や記号は \"Shift+T\" のように修飾キーを付ける。",
+			"description": "キーを 1 回に 1 キー押して離す。例：\"T\"、\"3\"、\"Tab\"、\"Enter\"、\"Ctrl+A\"。修飾キーは Ctrl・Shift・Alt・Win。文字を打つのではなくキーを押すので、\"T\" は小文字の t になる。大文字や記号は \"Shift+T\" のように修飾キーを付ける。",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{

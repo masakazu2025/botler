@@ -18,6 +18,7 @@ const (
 	vkShift  = 0x10
 	vkCtrl   = 0x11
 	vkAlt    = 0x12 // VK_MENU
+	vkLWin   = 0x5B // VK_LWIN
 	vkEscape = 0x1B
 	vkSpace  = 0x20
 	vkLeft   = 0x25
@@ -31,6 +32,7 @@ var modNames = map[string]uint16{
 	"ctrl": vkCtrl, "control": vkCtrl,
 	"shift": vkShift,
 	"alt":   vkAlt,
+	"win":   vkLWin,
 }
 
 var namedKeys = map[string]uint16{
