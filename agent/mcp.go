@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 )
 
 // inputSender は入力を送る側。テストでは差し替える。
@@ -16,6 +17,7 @@ type inputSender interface {
 
 type server struct {
 	input inputSender
+	sleep func(time.Duration) // wait_ms の待ち。nil なら time.Sleep。テストでは差し替える
 }
 
 type request struct {
@@ -156,6 +158,23 @@ func toolList() []interface{} {
 				"required": []string{"title"},
 			},
 		},
+		map[string]interface{}{
+			"name":        "run_steps",
+			"description": "一連の操作（クリック・キー入力・ウィンドウの前面化・待ち）を 1 回でまとめて実行する。steps に手順の配列を渡すと、前から順に最後まで実行する。1 つの手順はキーを 1 つだけ持つオブジェクトで、{\"click\": {\"x\": 100, \"y\": 200}}（click と同じ）、{\"press_key\": \"VK_CONTROL+VK_A\"}（press_key の key と同じ書き方）、{\"focus_window\": \"タイトルの一部\"}（focus_window の title と同じ。一致が 0 件・2 件以上なら失敗）、{\"wait_ms\": 200}（その間待つ。0〜10000）のどれか。手順の間に自動の待ちは入れないので、画面が変わるのを待ちたいところには wait_ms を入れる。steps は 1〜100 個。実行の前に全体の形を確かめ、おかしければ（キーが 0 個や 2 個以上、知らないキー、型違い、範囲外、press_key のキー名が解釈できない など）一つも実行せず、何番目（1 から数える）の何がおかしいかを返す。実行中に失敗したらそこで止め、何番目の手順がなぜ失敗したかと、それまでに済んだ手順の数を返す（どちらも isError）。全部済むと各手順の結果を返す。",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"steps": map[string]interface{}{
+						"type":        "array",
+						"description": "手順の配列（1〜100 個）。各要素は click・press_key・focus_window・wait_ms のどれか 1 つだけをキーに持つオブジェクト",
+						"minItems":    1,
+						"maxItems":    maxSteps,
+						"items":       map[string]interface{}{"type": "object"},
+					},
+				},
+				"required": []string{"steps"},
+			},
+		},
 	}
 }
 
@@ -208,6 +227,8 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 			return toolResult("focus_window に失敗："+err.Error(), true)
 		}
 		return toolResult("focused "+t, false)
+	case "run_steps":
+		return s.runSteps(args)
 	}
 	return toolResult("知らない tool："+name, true)
 }
