@@ -11,7 +11,7 @@
 ## skill
 
 - `build`：Build の渡し方と返し方の型
-- `issue`：仮説を issue にする手順と型
+- `issue`：仮説（またはテーマ）を issue にする手順と型
 - `measure`：Measure の渡し方と返し方の型
 
 ## agent
