@@ -10,6 +10,8 @@ import (
 type inputSender interface {
 	Click(x, y int) error
 	PressKey(k keyCombo) error
+	// FocusWindow はタイトルの一部で 1 つに決めたウィンドウを前面に出し、そのタイトルを返す。
+	FocusWindow(title string) (string, error)
 }
 
 type server struct {
@@ -143,6 +145,17 @@ func toolList() []interface{} {
 				"required": []string{"key"},
 			},
 		},
+		map[string]interface{}{
+			"name":        "focus_window",
+			"description": "タイトルに title（一部でよい。大文字・小文字は区別しない）を含む、見えているトップレベルのウィンドウを前面に出す。最小化されていれば元に戻す。一致が 0 件なら見つからないと返し、2 件以上なら取り違えを防ぐため前面に出さず一致したタイトルの一覧を返す。続けて送る click や press_key を、そのウィンドウに届けるのに使う。",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"title": map[string]interface{}{"type": "string", "description": "ウィンドウのタイトルに含まれる文字列"},
+				},
+				"required": []string{"title"},
+			},
+		},
 	}
 }
 
@@ -183,6 +196,18 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 			return toolResult("press_key に失敗："+err.Error(), true)
 		}
 		return toolResult("pressed "+*a.Key, false)
+	case "focus_window":
+		var a struct {
+			Title *string `json:"title"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil || a.Title == nil {
+			return toolResult("focus_window には文字列の title が要る", true)
+		}
+		t, err := s.input.FocusWindow(*a.Title)
+		if err != nil {
+			return toolResult("focus_window に失敗："+err.Error(), true)
+		}
+		return toolResult("focused "+t, false)
 	}
 	return toolResult("知らない tool："+name, true)
 }
