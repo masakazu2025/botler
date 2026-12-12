@@ -19,3 +19,7 @@
 
 - `build-go110`：Go 1.10 で Agent を作る
 - `measure`：仮説の測り方で確かめる
+
+## hook
+
+- `no-commit-on-main`：main の上での `git commit` を止める（`.claude/settings.json`・`.claude/hooks/`）
