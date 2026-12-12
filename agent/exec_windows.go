@@ -197,15 +197,19 @@ func runCommand(a execArgs) (execResult, error) {
 		}
 	}
 	// 孫プロセスがパイプを握ったままでも戻れるよう、読み終わりを待つのは少しだけ
-	grace := time.After(pipeDrainGrace)
+	// 締め切りは 1 本の合図（閉じたチャンネル）にして、何本目の待ちでも同じ時刻で切る
+	expired := make(chan struct{})
+	graceTimer := time.AfterFunc(pipeDrainGrace, func() { close(expired) })
 	for _, d := range []chan struct{}{outDone, errDone} {
 		select {
 		case <-d:
-		case <-grace:
+		case <-expired:
 		}
 	}
-	outR.Close()
-	errR.Close()
+	graceTimer.Stop()
+	// 読み中のパイプは Close が読みの終わりまで戻らないので、別の goroutine で閉じる
+	go outR.Close()
+	go errR.Close()
 	if job != 0 {
 		syscall.CloseHandle(syscall.Handle(job))
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,29 @@ func TestExecTimeout(t *testing.T) {
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Errorf("戻りが遅い：%v", time.Since(start))
+	}
+}
+
+// killPing は、-l に付けた目印の大きさで起動した自分の ping だけを止める。
+func killPing(size string) {
+	ps := `Get-CimInstance Win32_Process -Filter "Name='ping.exe'" | Where-Object { $_.CommandLine -like '*-l ` + size + ` *' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`
+	exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps).Run()
+}
+
+func TestExecBackgroundHolder(t *testing.T) {
+	cases := []struct{ size, cmd string }{
+		{"1101", `start \"\" /b ping -n 10 -l 1101 127.0.0.1`},
+		{"1102", `start \"\" /b ping -n 10 -l 1102 127.0.0.1 2>nul`},
+		{"1103", `start \"\" /b ping -n 10 -l 1103 127.0.0.1 >nul`},
+	}
+	for _, c := range cases {
+		start := time.Now()
+		out, isErr := execTool(t, `{"command":"`+c.cmd+`","timeout_sec":20}`)
+		elapsed := time.Since(start)
+		killPing(c.size)
+		if isErr || !strings.Contains(out, "exit_code: 0") || elapsed > 3*time.Second {
+			t.Errorf("%s：isErr=%v %v\n%s", c.cmd, isErr, elapsed, out)
+		}
 	}
 }
 
