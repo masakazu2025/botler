@@ -10,6 +10,7 @@ description: 仮説ごとの記録（仮説・確かめ・学び）を docs/hypo
   - `1-hypothesis.md`：issue を立てたときに書く。issue と同じ中身（`../issue/hypothesis.md` の型）に、見出しと `issue：#N` を足す
   - `2-measure.md`：Measure が返るたびに、回の節を足す
   - `3-learn.md`：Learn で人と話して決めたことを書く
+- 確かめていないことは、仮説のフォルダーには書かず、`docs/hypotheses/unverified.md` に話題ごとに足す。行の末に（#N）を付ける。確かめたり要らなくなったりしたものは「片付いたもの」に移し、どの仮説で片付いたかを書く
 - 正はこのフォルダー。仮説を直したら、issue の本文も合わせる
 - 公開されるので `.claude/rules/publish.md` に照らす。画面の PNG などの証拠は `local/` に置いたままにし、文章で要点を書く
 - 次の仮説は書かない。書くなら、その仮説のフォルダーを切る
@@ -36,7 +37,7 @@ description: 仮説ごとの記録（仮説・確かめ・学び）を docs/hypo
 - <>
 
 ## 確かめていないこと
-- <>
+- [一覧](../unverified.md) に足した（片付けたものがあれば、それも書く）
 
 ## 関連する仮説
 - #N <タイトル>
