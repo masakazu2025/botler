@@ -1,6 +1,6 @@
 # Server（Python）
 
-- Windows 11・Python 3.12。ライブラリは Anaconda に入っているものを使う。それ以外は、人が指定したものだけ足してよい（ruff・import-linter など）
+- Windows 11・Python 3.12。Anaconda は使わず、ライブラリは uv で入れる（pip は使わない）。入れてよいのは Flask・SQLAlchemy・pytest・ruff など、このプロジェクトで決めたものと、人が指定したもの
 - Flask と SQLAlchemy 2.x を使い、Flask 専用の拡張（Flask-SQLAlchemy など）は使わない。ローカルで動かすので、Flask の開発用サーバーで起動する
 - いずれ FastAPI に移すので、層を分ける
   - api：受けた JSON を確かめ、service を呼び、結果を JSON にして返すだけ。処理を書かない
