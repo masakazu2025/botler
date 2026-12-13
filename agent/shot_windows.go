@@ -55,7 +55,7 @@ type realShooter struct {
 	bits     unsafe.Pointer // DIB のメモリ
 }
 
-var theShooter = &realShooter{}
+var theShooter = &autoShooter{gdi: &realShooter{}}
 
 // release は使い回している DC とビットマップを解放する（mu を持って呼ぶ）。
 func (s *realShooter) release() {
@@ -113,7 +113,7 @@ func (s *realShooter) Grab() (*rawShot, error) {
 	n := int(w) * int(h) * 4
 	pix := make([]byte, n)
 	copy(pix, (*[1 << 30]byte)(s.bits)[:n:n])
-	return &rawShot{w: int(w), h: int(h), pix: pix}, nil
+	return &rawShot{w: int(w), h: int(h), pix: pix, method: methodGDI}, nil
 }
 
 func (*realShooter) Save(raw *rawShot, path string) error {

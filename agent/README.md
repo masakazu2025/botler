@@ -21,8 +21,10 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 実行の前に全体の形を確かめ、おかしければ一つも実行せずに、何番目の何がおかしいかを返す（isError）
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
-  - 省略可の `screenshot_interval_ms`（10〜60000）：指定すると、手順を流しているあいだ裏で同じ撮り方で撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは鍵を取らないので手順を待たせない。結果の末尾に `screenshots_dir`・`screenshots_count`（保存した枚数）・`shots_taken` などの 4 つの数（job_status と同じ）・各 1 枚のパス（連番・時刻・パス）を足す。保存先は `shots\run-yyyymmdd-hhmmss\`。600 枚を超えたら撮るのだけ止め、手順は続ける。範囲外や数値でない値（文字列・真偽値・オブジェクト・null）は、手順を一つも実行せずに断る（start_job の interval_ms・duration_sec・timeout_sec も数値でなければ断る）
-- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png` に PNG で保存して、絶対パス・幅・高さ・撮った時刻を返す。引数なし
+  - 省略可の `screenshot_interval_ms`（10〜60000）：指定すると、手順を流しているあいだ裏で同じ撮り方で撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは鍵を取らないので手順を待たせない。結果の末尾に `screenshots_dir`・`screenshots_count`（保存した枚数）・`shots_taken` などの 4 つの数と、`capture`（`dxgi`・`gdi`・両方なら `mixed (dxgi N, gdi M)`）・`grab_avg_ms`・`grab_max_ms`（取り込み 1 回の平均と最大。job_status と同じ）・各 1 枚のパス（連番・時刻・パス）を足す。保存先は `shots\run-yyyymmdd-hhmmss\`。600 枚を超えたら撮るのだけ止め、手順は続ける。範囲外や数値でない値（文字列・真偽値・オブジェクト・null）は、手順を一つも実行せずに断る（start_job の interval_ms・duration_sec・timeout_sec も数値でなければ断る）
+- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png` に PNG で保存して、絶対パス・幅・高さ・撮った時刻・`capture`（撮った方式。`dxgi` か `gdi`）・`grab_ms`（取り込み＝PNG 化の前までにかかった ms）を返す。引数なし
+  - 撮り方：Windows 8 以降は DXGI Desktop Duplication（`d3d11.dll`・`dxgi.dll` を遅延ロードし、COM は cgo なしで vtable を直接呼ぶ。出力ごとの画像を仮想スクリーンの座標に並べて 1 枚にする）。使えないときは GDI（BitBlt）に戻る：XP などで DLL・関数がない、回転したモニターがある、作れない・撮れない（失敗後は 1 秒あけて再び試す間、GDI で撮る）、`ACCESS_LOST`（解像度の変更・UAC・ロック画面など）のときは作り直し、作り直せなければその回は GDI。画面が動かず新しい画像がないときは、前の画像をもう一度使う（連射の刻みを潰さない）
+  - 環境変数 `BOTLER_SHOT=gdi` のときは DXGI を試さず、いつも GDI で撮る（比べるため）
   - `GetDC(0)`・`BitBlt(SRCCOPY)`・`GetDIBits`（32bpp）で撮る（XP にもある API）。起動時に DPI 対応にしてあるので、物理ピクセルで撮る。PNG は `png.Encoder` の `BestSpeed`
   - 画面の入力を使わないので鍵を取らない。`run_steps` の再生中でも待たずに撮れる
   - 連射は 2 通り：`start_job` の `kind: "screenshot"`、`run_steps` の `screenshot_interval_ms`
@@ -49,10 +51,10 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
     - 撮る刻みは開始からの決まった間隔（開始 + n × 間隔）。1 枚にかかる時間で間隔がずれていかない。撮るのが間に合わなかった刻みは飛ばす
     - 撮る goroutine は刻みごとに BitBlt と GetDIBits で生のビットマップ（BGRA）を取ってキューに積むだけにする。PNG（BestSpeed）化と書き込みは、別の goroutine が並列に進める（数は `NumCPU()-1`、最小 1・最大 4）。ファイル名の連番と時刻は撮った時点のもの（保存の順は前後してよい）
     - キューに積んでいる生のデータの合計は、job ごとではなく、全部の連射（`start_job` の screenshot と `run_steps` の `screenshot_interval_ms`）を合わせて 256 MiB まで（exe は 32 ビットなので。プロセスで 1 つのカウンター）。上限に達しているあいだの刻みは、どの連射も撮らずに飛ばし、数える。連射が終わって（保存し終えて）ほかに動いている連射がなくなったら、`debug.FreeOSMemory` で OS にメモリを返す。上限が数えるのはキューに積んだ生のデータだけで、PNG 化の途中のバッファなどは入らない。保存が追いつかない場面では、プロセスのメモリ（作業セット）は上限の約 2.5 倍、650 MiB ほどまで増えうる（#19 の Measure で 620 MiB）
-    - 数の行の意味：`shots_taken` は撮った枚数、`shots_saved` は保存できた枚数、`skipped_memory` はメモリの上限で飛ばした刻みの数、`skipped_late` は撮るのが刻みに間に合わず飛ばした刻みの数
+    - 数の行の意味：`shots_taken` は撮った枚数、`shots_saved` は保存できた枚数、`skipped_memory` はメモリの上限で飛ばした刻みの数、`skipped_late` は撮るのが刻みに間に合わず飛ばした刻みの数。続けて `capture`（使った方式：`dxgi`・`gdi`・両方なら `mixed (dxgi N, gdi M)`）・`grab_avg_ms`・`grab_max_ms`（取り込み 1 回＝PNG 化の前までの平均と最大の ms。DXGI では最初の 1 回だけ初期化で長い）
     - 止めたとき（`duration_sec`・`stop_job`・`timeout_sec`・600 枚）は、撮るのを止め、キューに残った分を全部保存してから job を終える（`state` が終わりになるのは保存し終えてから）
     - 保存先は `shots\job<番号>-yyyymmdd-hhmmss\0001.png`、`0002.png` …
-    - `job_status` は `state`・`exit_code`（正常に終われば 0。撮れなかった・保存できなかったら 1 で、`error:` に理由）・`dir` と、`shots_taken`（撮った枚数）・`shots_saved`（保存した枚数）・`skipped_memory`（メモリの上限で飛ばした数）・`skipped_late`（撮るのが間に合わず飛ばした数）を running のあいだも返し、保存できた 1 枚ごとに 1 行（連番順。連番・撮った時刻（ミリ秒）・絶対パス）を返す
+    - `job_status` は `state`・`exit_code`（正常に終われば 0。撮れなかった・保存できなかったら 1 で、`error:` に理由）・`dir` と、`shots_taken`（撮った枚数）・`shots_saved`（保存した枚数）・`skipped_memory`（メモリの上限で飛ばした数）・`skipped_late`（撮るのが間に合わず飛ばした数）・`capture`・`grab_avg_ms`・`grab_max_ms`（取り込みの方式と時間）を running のあいだも返し、保存できた 1 枚ごとに 1 行（連番順。連番・撮った時刻（ミリ秒）・絶対パス）を返す
     - 同時 3 つの上限に数える
   - 同時に動いている job は 3 つまで。4 つ目は起動せずに断る（上限の数つき、isError）
   - `start` は付けない。待たずに戻るのは start_job そのものなので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで上限の 1 つを使う。`timeout_sec` を省くと 600 秒で止まるので、開いたままにするなら `0` を明示する。Agent が終わると一緒に止まる。`start` を付けると本体の cmd がすぐ終わり、job の後始末でアプリも止まる
