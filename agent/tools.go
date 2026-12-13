@@ -198,7 +198,7 @@ func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) m
 		}
 		return toolResult("focused "+t, false)
 	case "run_steps":
-		return s.runStepsMem(args, mem)
+		return s.runSteps(args, mem)
 	case "screenshot":
 		if mem == nil {
 			return toolResult("screenshot に失敗：画像の入れ物がない", true)

@@ -67,7 +67,7 @@ LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_win
 
 ## 並列と画面の入力の鍵
 
-- `tools/call` は goroutine で並列に処理する（`initialize` など、ほかのメッセージは今までどおり順に処理する）。返事の書き出しは 1 か所で直列にして、1 行が混ざらないようにする。返事の順は、呼んだ順とは限らない（`id` で対応づける）。入力が閉じたら、処理中の `tools/call` の返事を書き終えてから終わる
+- REST で受けた命令（`POST /commands`）は、1 つずつ goroutine で並列に処理する。結果は命令の `id` で対応づけるので、返る順は送った順とは限らない
 - tool ごとに「画面の入力を使うか」を `tools.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job`
 - 画面の入力を使う tool は、Agent の中の 1 つの鍵（mutex）を取ってから動く。`run_steps` は全手順のあいだ鍵を持つ。だから画面の入力は同時に 1 つしか動かない。鍵を使わない tool は、画面の入力を待たずに動く
 - Agent が終わると、`start_job` で起動したものは子の木ごと止まる。start_job 用の Job Object には `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて（`SetInformationJobObject`、`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`）、Agent のプロセスが終わるとハンドルが閉じるため。job が自分で終わったときも、読み終えたあとにハンドルを閉じるので、残っていた子（`start` で起動したものなど）は止まる。`exec_command` の Job Object には付けない（`start` で起動した GUI アプリが、コマンドが終わったあとも残れるように）
@@ -82,7 +82,7 @@ LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_win
 - 項目はすべて省略できる。省略した項目は、ここに書いた初期値のまま。ファイルがなければ全部初期値で、今までと同じ動き
 - 全部の初期値を書いたサンプルが [botler.example.json](botler.example.json)。コピーして `botler.json` にし、変えたいところだけ残すとよい（ほかは消してよい）
 - 悪い設定（壊れた JSON・知らないキー・型違い・意味のない値）のときは、起動せずに stderr に「どのキーがなぜ悪いか」を出して終了コード 1 で終わる。値が範囲の外とは、0 以下、初期値が上限より大きい、`method` が `auto`・`gdi` 以外、など
-- tool の説明文（`tools/list`）に出る数（「3 個まで」「1〜3600」「600 枚」「256 MiB」など）は、設定の値から作る。説明と動きは食い違わない
+- tool の説明文（`toolList`）に出る数（「3 個まで」「1〜3600」「600 枚」「256 MiB」など）は、設定の値から作る。説明と動きは食い違わない
 - 起動時に 1 回だけ読む。動いている Agent には効かない
 
 | キー | 初期値 | 意味 |

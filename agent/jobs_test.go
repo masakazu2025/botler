@@ -247,7 +247,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 			t.Errorf("%s は画面の入力を使う", n)
 		}
 	}
-	for _, n := range []string{"exec_command", "start_job", "job_status", "stop_job", "initialize"} {
+	for _, n := range []string{"exec_command", "start_job", "job_status", "stop_job"} {
 		if usesScreenInput(n) {
 			t.Errorf("%s は画面の入力を使わない", n)
 		}
