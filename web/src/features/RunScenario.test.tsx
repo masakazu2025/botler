@@ -40,6 +40,35 @@ describe("STEP の編集", () => {
   });
 });
 
+describe("JSON の読み込み", () => {
+  const file = (text: string) => new File([text], "s.json", { type: "application/json" });
+
+  it("読み込んだ STEP が入る", async () => {
+    const user = userEvent.setup();
+    render(<RunScenario />);
+    await user.upload(
+      screen.getByLabelText("シナリオの JSON を読み込む"),
+      file(JSON.stringify({ steps: [{ tool: "wait", arguments: { ms: 30 } }, { tool: "click", arguments: { x: 4, y: 5 } }] })),
+    );
+    expect(await screen.findByLabelText("STEP 2 の x")).toHaveValue("4");
+    expect(screen.getByLabelText("STEP 1 の tool")).toHaveValue("wait");
+    expect(screen.getByLabelText("STEP 1 の ミリ秒")).toHaveValue("30");
+  });
+
+  it("悪いファイルは理由を出し、今の STEP を変えない", async () => {
+    const user = userEvent.setup();
+    render(<RunScenario />);
+    await user.type(screen.getByLabelText("STEP 1 の x"), "9");
+    await user.upload(
+      screen.getByLabelText("シナリオの JSON を読み込む"),
+      file(JSON.stringify([{ tool: "click", arguments: { x: 1, y: 2 } }, { tool: "click", arguments: { x: "a", y: 2 } }])),
+    );
+    expect(await screen.findByText(/2 番目の STEP：x が数でない/)).toBeInTheDocument();
+    expect(screen.getByLabelText("STEP 1 の x")).toHaveValue("9");
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+  });
+});
+
 describe("流す", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
