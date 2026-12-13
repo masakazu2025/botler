@@ -4,11 +4,12 @@ STEP の並び（シナリオ）を受け、保存せずに裏で流し、Agent 
 
 ## 入れ方と起動
 
-Python 3.12。`pip install flask requests`（確かめには `pytest ruff` も）。
+Python 3.12 と [uv](https://docs.astral.sh/uv/)。依存は `server/pyproject.toml` に書き、`server/uv.lock` で固定する。`pip` は使わない。
 
 ```
 cd server
-python -m botler_server botler-server.json
+uv sync
+uv run python -m botler_server botler-server.json
 ```
 
 Flask の開発用サーバー（threaded）で起動する。設定が悪いときは、何が悪いかを stderr に出して終わる。
@@ -52,4 +53,4 @@ Flask の開発用サーバー（threaded）で起動する。設定が悪いと
 
 ## 確かめ
 
-リポジトリの根で `bash .github/scripts/server.sh`（ruff check・ruff format --check・pytest）。
+リポジトリの根で `bash .github/scripts/server.sh`（uv で ruff check・ruff format --check・pytest）。
