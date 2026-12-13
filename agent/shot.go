@@ -73,8 +73,9 @@ func (p *shotPoolT) end() {
 
 // rawShot は撮ったままの生のビットマップ（BGRA、上の行から）。
 type rawShot struct {
-	w, h int
-	pix  []byte
+	w, h   int
+	pix    []byte
+	method string // 撮った方式（dxgi / gdi）。分からないときは空
 }
 
 // shooter は画面を撮る（Grab）のと、PNG にして書く（Save）のを分けて持つ。テストでは差し替える。
@@ -102,11 +103,33 @@ type shotItem struct {
 // shotStats は撮った・保存した・飛ばした枚数。
 type shotStats struct {
 	taken, saved, skippedMem, skippedLate int
+	dxgiN, gdiN                           int           // 撮った方式ごとの枚数
+	grabTotal, grabMax                    time.Duration // 取り込み（PNG 化の前まで）にかかった時間の合計と最大
 }
 
+// captureMethod は連射で使った方式。dxgi だけ・gdi だけ・両方（途中で GDI に戻った）・不明。
+func (st shotStats) captureMethod() string {
+	switch {
+	case st.dxgiN > 0 && st.gdiN > 0:
+		return fmt.Sprintf("mixed (dxgi %d, gdi %d)", st.dxgiN, st.gdiN)
+	case st.dxgiN > 0:
+		return methodDXGI
+	case st.gdiN > 0:
+		return methodGDI
+	}
+	return "unknown"
+}
+
+func msOf(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
 func (st shotStats) String() string {
-	return fmt.Sprintf("shots_taken: %d\nshots_saved: %d\nskipped_memory: %d\nskipped_late: %d\n",
+	s := fmt.Sprintf("shots_taken: %d\nshots_saved: %d\nskipped_memory: %d\nskipped_late: %d\n",
 		st.taken, st.saved, st.skippedMem, st.skippedLate)
+	if st.taken > 0 && (st.dxgiN+st.gdiN > 0 || st.grabMax > 0) {
+		s += fmt.Sprintf("capture: %s\ngrab_avg_ms: %.1f\ngrab_max_ms: %.1f\n",
+			st.captureMethod(), msOf(st.grabTotal)/float64(st.taken), msOf(st.grabMax))
+	}
+	return s
 }
 
 // shotSavers は保存する goroutine の数：CPU の数 - 1、最小 1、最大 4。
@@ -309,7 +332,9 @@ func (r *shotRun) captureLoop() {
 			r.mu.Unlock()
 		}
 		if !full {
+			t0 := time.Now()
 			raw, err := r.sh.Grab()
+			grab := time.Since(t0)
 			if err != nil {
 				r.setErr(fmt.Errorf("%d 枚目を撮るのに失敗した：%v", taken+1, err))
 				return
@@ -319,6 +344,16 @@ func (r *shotRun) captureLoop() {
 			shotPool.add(size)
 			r.mu.Lock()
 			r.stats.taken = taken
+			r.stats.grabTotal += grab
+			if grab > r.stats.grabMax {
+				r.stats.grabMax = grab
+			}
+			switch raw.method {
+			case methodDXGI:
+				r.stats.dxgiN++
+			case methodGDI:
+				r.stats.gdiN++
+			}
 			r.mu.Unlock()
 			r.queue <- shotItem{n: taken, at: at, raw: raw}
 			if n == 0 {
@@ -485,11 +520,16 @@ func (s *server) screenshot() map[string]interface{} {
 	at := time.Now()
 	path := filepath.Join(s.shotsRoot(), at.Format("20060102-150405.000")+".png")
 	sh := s.shooterOrReal()
+	t0 := time.Now()
 	raw, err := sh.Grab()
+	grab := time.Since(t0)
 	if err != nil {
 		return toolResult("screenshot に失敗："+err.Error(), true)
 	}
-	w, h := raw.w, raw.h
+	w, h, method := raw.w, raw.h, raw.method
+	if method == "" {
+		method = "unknown"
+	}
 	if err := sh.Save(raw, path); err != nil {
 		return toolResult("screenshot に失敗："+err.Error(), true)
 	}
@@ -497,7 +537,7 @@ func (s *server) screenshot() map[string]interface{} {
 	if err != nil {
 		abs = path
 	}
-	return toolResult(fmt.Sprintf("path: %s\nwidth: %d\nheight: %d\ntime: %s\n", abs, w, h, at.Format(shotMsLayout)), false)
+	return toolResult(fmt.Sprintf("path: %s\nwidth: %d\nheight: %d\ntime: %s\ncapture: %s\ngrab_ms: %.1f\n", abs, w, h, at.Format(shotMsLayout), method, msOf(grab)), false)
 }
 
 // numArg は obj の name が数値ならそれを返す。ないときは nil。数値でない（文字列・真偽値・オブジェクト・null など）ときは err。
