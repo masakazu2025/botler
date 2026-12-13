@@ -1,0 +1,19 @@
+name: server
+
+on:
+  pull_request:
+    paths: [server/**, .github/scripts/server.sh, .github/workflows/server.yml]
+  push:
+    branches: [main]
+    paths: [server/**, .github/scripts/server.sh, .github/workflows/server.yml]
+
+jobs:
+  server:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install flask requests pytest ruff
+      - run: bash .github/scripts/server.sh
