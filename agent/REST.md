@@ -65,6 +65,8 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 
 画像がない結果も同じ形（`result` のパートだけ）。
 
+本文は `Content-Length` を付けず、`Transfer-Encoding: chunked` で送る（連射の画像をメモリにまとめずに流すため）。受け口は chunked を読めること。読めない受け口では本文が空に見える。
+
 ### 画像
 
 REST で受けた命令の画像（screenshot と、run_steps の `screenshot_interval_ms`）は、ファイルにせずメモリの PNG をそのまま送る。送れたら shots\ には何も書かれない。結果の `text` の中のパートも名前に置き換わる（screenshot の `name:` など）。
