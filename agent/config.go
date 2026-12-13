@@ -54,6 +54,7 @@ type config struct {
 	Jobs        jobsConfig       `json:"jobs"`
 	Screenshot  screenshotConfig `json:"screenshot"`
 	RunSteps    stepsConfig      `json:"run_steps"`
+	Rest        *restConfig      `json:"rest,omitempty"` // nil なら REST は開かない
 }
 
 // defaultConfig は設定がないときの値（今までの値）。
@@ -105,6 +106,18 @@ func parseConfig(data []byte) (config, error) {
 			probs = append(probs, describeGroupError(g.name, err))
 		}
 	}
+	known["rest"] = true
+	if raw, ok := top["rest"]; ok {
+		rc := &restConfig{}
+		gd := json.NewDecoder(bytes.NewReader(raw))
+		gd.DisallowUnknownFields()
+		if err := gd.Decode(rc); err != nil {
+			probs = append(probs, describeGroupError("rest", err))
+		} else {
+			c.Rest = rc
+			probs = append(probs, rc.validate()...)
+		}
+	}
 	var unknown []string
 	for k := range top {
 		if !known[k] {
@@ -113,7 +126,7 @@ func parseConfig(data []byte) (config, error) {
 	}
 	sort.Strings(unknown)
 	for _, k := range unknown {
-		probs = append(probs, k+"：知らないキー（exec_command・jobs・screenshot・run_steps のどれか）")
+		probs = append(probs, k+"：知らないキー（exec_command・jobs・screenshot・run_steps・rest のどれか）")
 	}
 	if len(probs) > 0 {
 		return c, fmt.Errorf("%s", strings.Join(probs, "\n"))

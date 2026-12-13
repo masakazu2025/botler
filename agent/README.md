@@ -116,6 +116,10 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 
 内部の仕組みの定数（DXGI の待ち時間、tool 名、状態名、時刻の書式、`run_steps` の最小値など）は設定にしない。
 
+## REST で受ける
+
+MCP のほかに、LAN の中の Server から HTTP の REST で命令を受け、結果を Server に送り返せる。取り決めは [REST.md](REST.md)。`botler.json` に `"rest"` の節を書いたときだけ開く（なければ MCP だけ。節の書き方は [botler.rest.example.json](botler.rest.example.json)）。`listen`・`token`（16 文字以上）・`allow`（IP か CIDR、空は不可）・`result_url`（`http://` だけ）のどれかが欠けている・おかしいと、stderr に出して終わり、ポートは開かない。REST が開いているときは、stdin が閉じても終わらない。
+
 ## ビルド
 
 Go 1.10 で、Windows 向けに作る（リポジトリの根で）。

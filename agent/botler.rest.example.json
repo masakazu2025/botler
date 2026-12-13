@@ -1,0 +1,8 @@
+{
+  "rest": {
+    "listen": "192.168.1.10:8750",
+    "token": "replace-with-a-long-random-string",
+    "allow": ["192.168.1.5", "192.168.1.0/24"],
+    "result_url": "http://192.168.1.5:9000/results"
+  }
+}

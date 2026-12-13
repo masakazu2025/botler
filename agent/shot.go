@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -90,6 +91,57 @@ type shooter interface {
 	Grab() (*rawShot, error)
 	// Save は生のデータを PNG にして path に書く。raw は書き換えてよい。
 	Save(raw *rawShot, path string) error
+	// Encode は生のデータを PNG にして w に書く（REST で、ファイルにせずメモリで渡すときに使う）。raw は書き換えてよい。
+	Encode(raw *rawShot, w io.Writer) error
+}
+
+// memShot はメモリにある 1 枚の PNG。
+type memShot struct {
+	name string
+	data []byte
+}
+
+// memShots は、REST で受けた命令の画像をメモリに集める入れ物。持っているあいだの PNG の大きさは
+// shotPool に数え、上限（shotMemLimit）に達していれば、連射は撮るのを飛ばす。送り終えたら free で返す。
+type memShots struct {
+	mu    sync.Mutex
+	items []memShot
+	bytes int64
+}
+
+func (m *memShots) add(name string, data []byte) {
+	m.mu.Lock()
+	m.items = append(m.items, memShot{name, data})
+	m.bytes += int64(len(data))
+	m.mu.Unlock()
+	shotPool.add(int64(len(data)))
+}
+
+// list は名前の順に返す。
+func (m *memShots) list() []memShot {
+	m.mu.Lock()
+	res := append([]memShot(nil), m.items...)
+	m.mu.Unlock()
+	sort.Slice(res, func(i, j int) bool { return res[i].name < res[j].name })
+	return res
+}
+
+// free は持っている分を shotPool に返し、手放す。
+func (m *memShots) free() {
+	m.mu.Lock()
+	n := m.bytes
+	m.items, m.bytes = nil, 0
+	m.mu.Unlock()
+	shotPool.add(-n)
+}
+
+// encodeShot は raw を PNG にしてメモリに入れる。
+func encodeShot(sh shooter, raw *rawShot) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := sh.Encode(raw, &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // shotRec は保存できた 1 枚。
@@ -170,6 +222,8 @@ type shotRun struct {
 	first    chan struct{} // 最初の 1 枚を撮り終えたら（失敗でも）閉じる
 	done     chan struct{} // 撮るのも保存するのも終えたら閉じる
 	waited   chan error
+
+	mem *memShots // nil でなければ、ファイルに書かず PNG をここに入れる（dir は名前の前置きで、作らない）
 }
 
 func (r *shotRun) waitCh() <-chan error { return r.waited }
@@ -240,11 +294,19 @@ func uniqueDir(base string) (string, error) {
 // startShotRun は dir を作って撮り始める。最初の 1 枚はすぐ撮る。
 // duration が 0 でなければ、その時間が過ぎたら撮るのをやめる。max 枚撮ってもやめる。
 func startShotRun(sh shooter, base string, interval, duration time.Duration, max int) (*shotRun, error) {
-	dir, err := uniqueDir(base)
-	if err != nil {
-		return nil, fmt.Errorf("保存先のフォルダーを作れない：%v", err)
+	return startShotRunTo(sh, base, interval, duration, max, nil)
+}
+
+// startShotRunTo は mem が nil でなければ、フォルダーを作らず、撮った PNG を mem に入れる（名前は base の最後の名前/0001.png）。
+func startShotRunTo(sh shooter, base string, interval, duration time.Duration, max int, mem *memShots) (*shotRun, error) {
+	dir := filepath.Base(base)
+	if mem == nil {
+		var err error
+		if dir, err = uniqueDir(base); err != nil {
+			return nil, fmt.Errorf("保存先のフォルダーを作れない：%v", err)
+		}
 	}
-	r := &shotRun{sh: sh, dir: dir, interval: interval, duration: duration, max: max,
+	r := &shotRun{sh: sh, dir: dir, mem: mem, interval: interval, duration: duration, max: max,
 		queue: make(chan shotItem, max), stop: make(chan struct{}), first: make(chan struct{}),
 		done: make(chan struct{}), waited: make(chan error, 1)}
 	shotPool.begin()
@@ -280,7 +342,16 @@ func (r *shotRun) saveLoop() {
 			continue
 		}
 		path := filepath.Join(r.dir, fmt.Sprintf("%04d.png", it.n))
-		err := r.sh.Save(it.raw, path)
+		var err error
+		if r.mem != nil {
+			path = r.dir + "/" + fmt.Sprintf("%04d.png", it.n)
+			var data []byte
+			if data, err = encodeShot(r.sh, it.raw); err == nil {
+				r.mem.add(path, data) // 先に数えてから raw を返す（上限の判定に隙間ができない）
+			}
+		} else {
+			err = r.sh.Save(it.raw, path)
+		}
 		it.raw = nil
 		r.release(size)
 		if err != nil {
@@ -561,6 +632,29 @@ func (s *server) screenshot() map[string]interface{} {
 		abs = path
 	}
 	return toolResult(fmt.Sprintf("path: %s\nwidth: %d\nheight: %d\ntime: %s\ncapture: %s\ngrab_ms: %.1f\n", abs, w, h, at.Format(shotMsLayout), method, msOf(grab)), false)
+}
+
+// screenshotMem は REST 用。撮った PNG をファイルにせず mem に入れ、結果には名前を書く。
+func (s *server) screenshotMem(mem *memShots) map[string]interface{} {
+	at := time.Now()
+	name := at.Format("20060102-150405.000") + ".png"
+	sh := s.shooterOrReal()
+	t0 := time.Now()
+	raw, err := sh.Grab()
+	grab := time.Since(t0)
+	if err != nil {
+		return toolResult("screenshot に失敗："+err.Error(), true)
+	}
+	w, h, method := raw.w, raw.h, raw.method
+	if method == "" {
+		method = "unknown"
+	}
+	data, err := encodeShot(sh, raw)
+	if err != nil {
+		return toolResult("screenshot に失敗："+err.Error(), true)
+	}
+	mem.add(name, data)
+	return toolResult(fmt.Sprintf("name: %s\nwidth: %d\nheight: %d\ntime: %s\ncapture: %s\ngrab_ms: %.1f\n", name, w, h, at.Format(shotMsLayout), method, msOf(grab)), false)
 }
 
 // numArg は obj の name が数値ならそれを返す。ないときは nil。数値でない（文字列・真偽値・オブジェクト・null など）ときは err。

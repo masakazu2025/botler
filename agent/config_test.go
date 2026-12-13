@@ -56,6 +56,9 @@ func TestConfigExampleIsDefault(t *testing.T) {
 	want := 0
 	v := reflect.ValueOf(defaultConfig())
 	for i := 0; i < v.NumField(); i++ {
+		if v.Field(i).Kind() == reflect.Ptr {
+			continue // rest は既定値がなく、別のサンプル（botler.rest.example.json）に書く
+		}
 		want += v.Field(i).NumField()
 	}
 	if n != want {
@@ -92,6 +95,7 @@ func TestConfigFull(t *testing.T) {
 		jobsConfig{1, 2, 7, 70, 8, 80},
 		screenshotConfig{"x", "gdi", 20, 2000, 30, 50, 16},
 		stepsConfig{7, 0},
+		nil,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("全部：%+v", c)

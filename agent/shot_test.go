@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"io/ioutil"
 	"os"
 	"path/filepath"
@@ -46,6 +47,12 @@ func (f *fakeShooter) Grab() (*rawShot, error) {
 func (f *fakeShooter) Save(raw *rawShot, path string) error {
 	time.Sleep(f.saveDelay)
 	return ioutil.WriteFile(path, []byte("png"), 0666)
+}
+
+func (f *fakeShooter) Encode(raw *rawShot, w io.Writer) error {
+	time.Sleep(f.saveDelay)
+	_, err := w.Write([]byte("png"))
+	return err
 }
 
 func shotServer(t *testing.T, f *fakeShooter) (*server, func()) {

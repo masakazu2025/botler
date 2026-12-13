@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"sync"
 	"syscall"
 	"time"
@@ -412,5 +413,7 @@ func (a *autoShooter) Grab() (*rawShot, error) {
 	}
 	return a.gdi.Grab()
 }
+
+func (a *autoShooter) Encode(raw *rawShot, w io.Writer) error { return a.gdi.Encode(raw, w) }
 
 func (a *autoShooter) Save(raw *rawShot, path string) error { return a.gdi.Save(raw, path) }

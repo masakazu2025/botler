@@ -281,6 +281,11 @@ func toolResult(text string, isError bool) map[string]interface{} {
 }
 
 func (s *server) callTool(name string, args json.RawMessage) map[string]interface{} {
+	return s.callToolMem(name, args, nil)
+}
+
+// callToolMem は callTool と同じ。mem が nil でなければ（REST）、screenshot と run_steps の画像をファイルにせず mem に入れる。
+func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) map[string]interface{} {
 	if usesScreenInput(name) {
 		s.inputMu.Lock()
 		defer s.inputMu.Unlock()
@@ -327,8 +332,11 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 		}
 		return toolResult("focused "+t, false)
 	case "run_steps":
-		return s.runSteps(args)
+		return s.runStepsMem(args, mem)
 	case "screenshot":
+		if mem != nil {
+			return s.screenshotMem(mem)
+		}
 		return s.screenshot()
 	case "exec_command":
 		return s.execCommand(args)
