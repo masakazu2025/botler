@@ -20,8 +20,8 @@ import (
 	"time"
 )
 
-// REST の受け口。取り決めは REST.md。MCP と同じ callTool を呼ぶので、tool の動き・並列の鍵は MCP と同じ。
-// 設定の "rest" の節がなければ開かない。
+// REST の受け口。取り決めは REST.md。tool は callToolMem で動かす（画面の入力の鍵・並列のルールは tools.go）。
+// 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
 	restMinTokenLen  = 16

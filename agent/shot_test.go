@@ -70,15 +70,16 @@ func TestScreenshotNoLock(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
 	s.inputMu.Lock() // 入力が動いている間も待たない
-	r := s.callTool("screenshot", nil)
+	mem := &memShots{}
+	r := s.callToolMem("screenshot", nil, mem)
 	s.inputMu.Unlock()
+	defer mem.free()
 	txt := toolText(r)
 	if r["isError"].(bool) || !strings.Contains(txt, "width: 4") || !strings.Contains(txt, "height: 3") || !strings.Contains(txt, ".png") {
 		t.Errorf("%v %s", r["isError"], txt)
 	}
-	files, _ := filepath.Glob(filepath.Join(s.shotDir, "*.png"))
-	if len(files) != 1 {
-		t.Errorf("files=%v", files)
+	if n := len(mem.list()); n != 1 {
+		t.Errorf("mem に 1 枚のはず：%d", n)
 	}
 }
 
