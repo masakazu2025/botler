@@ -1,6 +1,6 @@
 # Agent
 
-MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`exec_command` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
+MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`exec_command`・`start_job`・`job_status`・`stop_job` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 ## tool
 
@@ -32,7 +32,25 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 時間切れは子の木ごと Job Object で止め、それまでの出力と `timed_out: true` を返す（isError）。本体が終わって（時間切れなら止めて）から約 1 秒で、stdout・stderr のどちらの待ちも打ち切って戻る
   - `start` などで起動され、cmd より長生きするプロセスがパイプを握っていても、本体が終わってから約 1 秒で戻る。その約 1 秒のあいだに出た出力は結果に混ざることがあり、そのあとに出た出力は受け取らない（読む端を閉じる）
   - コンソールのプログラムを `start /b` で動かすときは、出力を `> nul 2>&1` やファイルに向ける（Agent が読む端を閉じたあとに書き込むと失敗するため）
-  - GUI アプリは `start` を付けて起動する（付けないと終わるまで待つ）
+  - GUI アプリは `start` を付けて起動する（付けないと終わるまで待つ）。Agent が終わっても残る。見張って止めたいなら `start_job` を使う
+
+- `start_job`：時間のかかる処理を、待たずに起動して `job_id`（1 から増える整数）を返す。並列で動かせる入口はこれ 1 つ。引数は `kind`（必須）と `args`（オブジェクト）
+  - `kind` は今は `"exec_command"` だけ。許可する kind の一覧は `jobs.go` の `jobKinds` の 1 か所。`click`・`run_steps` など画面の入力を使うもの、知らない kind、おかしい `args` は、何も起動せずに断る（isError、理由つき）
+  - `exec_command` の `args` は exec_command と同じ `command`・`shell`・`max_output_bytes`・`timeout_sec`。ただし `timeout_sec` は 1〜3600（初期値 600）で、`0` を明示すると時間切れなし（`stop_job` で止めるか自分で終わるまで動く）。`max_output_bytes` は 1〜1048576（初期値 65536）で、`0`（上限なし）は断る（メモリを守るため）
+  - 起動の仕方は exec_command と同じ（Job Object・stdin は NUL・コンソールなし・UTF-8 に直す）。子は goroutine で見張る
+  - 同時に動いている job は 3 つまで。4 つ目は起動せずに断る（上限の数つき、isError）
+  - `start` は付けない。待たずに戻るのは start_job そのものなので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで上限の 1 つを使う。`timeout_sec` を省くと 600 秒で止まるので、開いたままにするなら `0` を明示する。Agent が終わると一緒に止まる。`start` を付けると本体の cmd がすぐ終わり、job の後始末でアプリも止まる
+  - 使い分け：Agent が終わっても開いたままにしたいアプリは、`exec_command` に `start` を付けて起動する。見張って、あとで止めたいものは、`start_job` に `start` を付けずに起動する
+- `job_status`：`job_id` の `state`（`running`・`exited`・`timed_out`・`stopped`）、`exit_code`（`exited` のときだけ）、`stdout`・`stderr` を返す。出力は毎回、始めからの全部（動いているあいだはそこまで）。上限を超えたら exec_command と同じく先頭の半分と末尾の半分に間の印をつけ、`stdout_truncated: true`・`stderr_truncated: true` を付ける。`state` が `running` でなくなるのは出力を読み終えたあと。知らない番号は isError。終わった job は新しいほうから 16 個まで覚え、古いものは消す（消した番号は知らない番号）
+- `stop_job`：`job_id` の job を Job Object で子の木ごと止め、`state` を `stopped` にする。すでに終わっていればその旨を返す（isError にしない）。知らない番号は isError
+
+## 並列と画面の入力の鍵
+
+- `tools/call` は goroutine で並列に処理する（`initialize` など、ほかのメッセージは今までどおり順に処理する）。返事の書き出しは 1 か所で直列にして、1 行が混ざらないようにする。返事の順は、呼んだ順とは限らない（`id` で対応づける）。入力が閉じたら、処理中の `tools/call` の返事を書き終えてから終わる
+- tool ごとに「画面の入力を使うか」を `mcp.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `exec_command`・`start_job`・`job_status`・`stop_job`
+- 画面の入力を使う tool は、Agent の中の 1 つの鍵（mutex）を取ってから動く。`run_steps` は全手順のあいだ鍵を持つ。だから画面の入力は同時に 1 つしか動かない。鍵を使わない tool は、画面の入力を待たずに動く
+- Agent が終わる（stdin が閉じる）と、`start_job` で起動したものは子の木ごと止まる。start_job 用の Job Object には `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて（`SetInformationJobObject`、`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`）、Agent のプロセスが終わるとハンドルが閉じるため。job が自分で終わったときも、読み終えたあとにハンドルを閉じるので、残っていた子（`start` で起動したものなど）は止まる。`exec_command` の Job Object には付けない（`start` で起動した GUI アプリが、コマンドが終わったあとも残れるように）
+- 同時に動かせる 3 つの数え方：job の本体のプロセスが終わったら（時間切れ・`stop_job` で止めた場合も）、すぐ数から外す。出力の読み残しは、そのあと裏で読み終える（孫が出力の端を握っていても約 1 秒で打ち切る）。`job_status` の `state` は、出力を読み終えてから `exited`・`timed_out`・`stopped` に変える。`state` が終わりなら出力は出そろっている
 
 キーの呼び名と VK の対応表は呼ぶ側が持つ。Agent は VK だけを知っている。
 

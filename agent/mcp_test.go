@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,12 @@ func run(t *testing.T, f *fakeInput, in string) []map[string]interface{} {
 		}
 		res = append(res, m)
 	}
+	// tools/call は並列に処理するので、返事の順は入れ替わりうる。id の順に直す
+	sort.SliceStable(res, func(i, j int) bool {
+		a, _ := res[i]["id"].(float64)
+		b, _ := res[j]["id"].(float64)
+		return a < b
+	})
 	return res
 }
 
@@ -61,8 +68,8 @@ func TestInitializeAndList(t *testing.T) {
 		t.Error("protocolVersion を返していない")
 	}
 	tools := r[1]["result"].(map[string]interface{})["tools"].([]interface{})
-	if len(tools) != 5 {
-		t.Errorf("tool は 5 つ：%v", tools)
+	if len(tools) != 8 {
+		t.Errorf("tool は 8 つ：%d 個", len(tools))
 	}
 	if r[2]["error"].(map[string]interface{})["code"].(float64) != -32601 {
 		t.Error("-32601 のはず")
