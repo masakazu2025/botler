@@ -2,6 +2,8 @@
 
 MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
+制約とやらないことは [LIMITS.md](LIMITS.md)。
+
 ## tool
 
 - `click`：`x`, `y`（画面の座標・物理ピクセル）へ動かして左クリック
