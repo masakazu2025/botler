@@ -15,13 +15,19 @@ import (
 )
 
 const (
+	shotMinDurationS = 1
+	shotTimeLayout   = "20060102-150405"
+	shotMsLayout     = "2006-01-02 15:04:05.000"
+)
+
+// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
+var (
 	shotMinIntervalMS = 10
 	shotMaxIntervalMS = 60000
-	shotMinDurationS  = 1
 	shotMaxDurationS  = 3600
 	shotMaxCount      = 600 // 1 job（1 回の run_steps）で撮る枚数の上限
-	shotTimeLayout    = "20060102-150405"
-	shotMsLayout      = "2006-01-02 15:04:05.000"
+	shotDirSetting    = "shots"
+	shotMethod        = "auto" // "auto"（DXGI を試し、だめなら GDI）か "gdi"（いつも GDI）
 )
 
 // shotMemLimit は、キューに積んでいる生のビットマップの合計の上限（exe は 32 ビットなので）。テストでは変える。
@@ -439,7 +445,7 @@ func parseShotArgs(raw json.RawMessage) (shotArgs, error) {
 		t := *a.TimeoutSec
 		if t == 0 {
 			r.timeoutSec = 0
-		} else if t != float64(int(t)) || t < 1 || t > jobMaxTimeout {
+		} else if t != float64(int(t)) || t < 1 || t > float64(jobMaxTimeout) {
 			return r, fmt.Errorf("timeout_sec は 0（時間切れなし）か 1〜%d の整数", jobMaxTimeout)
 		} else {
 			r.timeoutSec = int(t)
@@ -498,11 +504,28 @@ func (s *server) shotsRoot() string {
 	if s.shotDir != "" {
 		return s.shotDir
 	}
+	return resolveShotDir(shotDirSetting)
+}
+
+// resolveShotDir は設定の保存先を絶対のパスにする。相対なら実行ファイルのフォルダーから。
+func resolveShotDir(dir string) string {
+	if filepath.IsAbs(dir) {
+		return dir
+	}
 	exe, err := os.Executable()
 	if err != nil {
-		return "shots"
+		return dir
 	}
-	return filepath.Join(filepath.Dir(exe), "shots")
+	return filepath.Join(filepath.Dir(exe), dir)
+}
+
+// shotsDirDesc は tool の説明文に載せる保存先。相対なら「exe と同じフォルダーの」を付ける。
+func shotsDirDesc() string {
+	d := strings.TrimRight(shotDirSetting, `\/`)
+	if filepath.IsAbs(shotDirSetting) {
+		return d
+	}
+	return "exe と同じフォルダーの " + d
 }
 
 func (s *server) shooterOrReal() shooter {

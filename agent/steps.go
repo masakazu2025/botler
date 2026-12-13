@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-const (
+// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
+var (
 	maxSteps  = 100
 	maxWaitMS = 10000
 )

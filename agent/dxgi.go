@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -34,14 +33,6 @@ type dxRect struct{ l, t, r, b int }
 
 func (r dxRect) w() int { return r.r - r.l }
 func (r dxRect) h() int { return r.b - r.t }
-
-// shotModeFromEnv は環境変数 BOTLER_SHOT の値から、使う方式を決める。gdi のときだけ DXGI を試さない。
-func shotModeFromEnv(v string) string {
-	if strings.EqualFold(strings.TrimSpace(v), methodGDI) {
-		return methodGDI
-	}
-	return "auto"
-}
 
 // dxRotationOK は、出力の回転（DXGI_MODE_ROTATION）が扱えるものか。未指定（0）と回転なし（1）だけ扱う。
 func dxRotationOK(rot uint32) bool { return rot == 0 || rot == 1 }

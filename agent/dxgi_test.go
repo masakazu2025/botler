@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-func TestShotModeFromEnv(t *testing.T) {
-	for v, want := range map[string]string{"": "auto", "gdi": "gdi", "GDI": "gdi", " gdi ": "gdi", "dxgi": "auto", "x": "auto"} {
-		if got := shotModeFromEnv(v); got != want {
-			t.Errorf("%q: %s", v, got)
-		}
-	}
-}
-
 func TestDxRotationOK(t *testing.T) {
 	for rot, want := range map[uint32]bool{0: true, 1: true, 2: false, 3: false, 4: false} {
 		if dxRotationOK(rot) != want {

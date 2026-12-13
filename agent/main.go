@@ -9,6 +9,12 @@ import (
 )
 
 func main() {
+	cfg, err := loadConfig(configPath())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())
+		os.Exit(1)
+	}
+	applyConfig(cfg)
 	initInput()
 	s := &server{input: realInput{}}
 	if err := s.serve(os.Stdin, os.Stdout); err != nil {
