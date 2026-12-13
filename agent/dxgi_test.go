@@ -92,6 +92,7 @@ type fakePlane struct {
 	timeouts []uint32
 	released int
 	noNew    bool // 成功でも pix なし（変わっていない）
+	empties  int  // 最初のこの回数は、成功でも pix なし（中身のない最初の面）
 }
 
 func (p *fakePlane) Rect() dxRect { return p.rect }
@@ -101,6 +102,9 @@ func (p *fakePlane) Acquire(timeoutMS uint32, have bool) (dxImage, uint32) {
 	p.calls++
 	if i < len(p.hrs) && p.hrs[i] != hrOK {
 		return dxImage{}, p.hrs[i]
+	}
+	if i < p.empties && !have {
+		return dxImage{}, 0
 	}
 	if p.noNew && have {
 		return dxImage{}, 0
@@ -164,6 +168,34 @@ func TestComposerFirstTimeoutFails(t *testing.T) {
 	c := newDxComposer(dxRect{0, 0, 2, 2}, []dxPlane{p})
 	if _, err := c.grab(); err == nil || err == errDxRebuild {
 		t.Errorf("前の画像がないタイムアウトは失敗：%v", err)
+	}
+}
+
+func TestComposerSkipsEmptyFirstFrame(t *testing.T) {
+	p := &fakePlane{rect: dxRect{0, 0, 2, 2}, w: 2, h: 2, pix: solid(2, 2, 9), empties: 2}
+	c := newDxComposer(dxRect{0, 0, 2, 2}, []dxPlane{p})
+	raw, err := c.grab()
+	if err != nil || raw.pix[0] != 9 {
+		t.Fatalf("空の面を捨てて次を使う：%v", err)
+	}
+	if p.calls != 3 || p.timeouts[0] != dxFirstWaitMS || p.timeouts[1] != dxEmptyWaitMS {
+		t.Errorf("受け取り直しは短い待ち：%d %v", p.calls, p.timeouts)
+	}
+}
+
+func TestComposerEmptyFirstFrameGivesUp(t *testing.T) {
+	p := &fakePlane{rect: dxRect{0, 0, 2, 2}, w: 2, h: 2, pix: solid(2, 2, 9), empties: 100}
+	c := newDxComposer(dxRect{0, 0, 2, 2}, []dxPlane{p})
+	if _, err := c.grab(); err != errDxNoContent {
+		t.Fatalf("待っても来なければ errDxNoContent：%v", err)
+	}
+	if p.calls != dxEmptyTries {
+		t.Errorf("受け取り直しは %d 回まで：%d", dxEmptyTries, p.calls)
+	}
+	// 次の回で中身が来れば使える（作りは壊していない）
+	p.empties = 0
+	if raw, err := c.grab(); err != nil || raw.pix[0] != 9 {
+		t.Errorf("%v", err)
 	}
 }
 

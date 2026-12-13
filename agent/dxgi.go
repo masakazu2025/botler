@@ -16,6 +16,8 @@ const (
 	hrBadFormat     = 0x8000FFFF // 自分で使う印：B8G8R8A8 でない
 	dxFirstWaitMS   = 500        // まだ 1 枚も受け取っていない出力は、これだけ待つ
 	dxRetryInterval = time.Second
+	dxEmptyTries    = 5   // 中身のない最初の面が続いたとき、受け取り直す回数（最初の 1 回を含む）
+	dxEmptyWaitMS   = 100 // 受け取り直すときの待ち（短く。画面が動かなくても返す）
 )
 
 const (
@@ -26,6 +28,7 @@ const (
 var (
 	errDxRebuild     = errors.New("DXGI の出力を作り直す必要がある")
 	errDxUnavailable = errors.New("DXGI Desktop Duplication は使えない")
+	errDxNoContent   = errors.New("DXGI の最初の画像に中身が来ない")
 )
 
 // dxRect は仮想スクリーンの座標での長方形（右・下は含まない）。
@@ -69,6 +72,14 @@ func acquireTimeoutMS(haveFrame bool) uint32 {
 		return 0
 	}
 	return dxFirstWaitMS
+}
+
+// acquireTimeoutRetryMS は、中身のない最初の面を捨てて受け取り直す（attempt 回目、0 始まり）ときのタイムアウト。
+func acquireTimeoutRetryMS(haveFrame bool, attempt int) uint32 {
+	if haveFrame || attempt == 0 {
+		return acquireTimeoutMS(haveFrame)
+	}
+	return dxEmptyWaitMS
 }
 
 // placeOutput は出力の長方形を、仮想スクリーンを原点とするキャンバスの上の位置にする。はみ出す分は切る。
@@ -138,22 +149,32 @@ func newDxComposer(virt dxRect, planes []dxPlane) *dxComposer {
 }
 
 // grab は全出力を 1 回ずつ見て、キャンバスの写しを返す。作り直しが要るときは errDxRebuild。
+// まだ 1 枚も受け取っていない出力で、中身のない面（LastPresentTime が 0。Acquire は pix なしで返す）が
+// 来たら使わず、短い待ちで受け取り直す。それでも来なければ errDxNoContent（呼ぶ側が代わりの手で撮る）。
 func (c *dxComposer) grab() (*rawShot, error) {
 	w, h := c.virt.w(), c.virt.h()
 	for i, p := range c.planes {
-		img, hr := p.Acquire(acquireTimeoutMS(c.have[i]), c.have[i])
-		switch classifyAcquire(hr, c.have[i]) {
-		case acqRebuild:
-			return nil, errDxRebuild
-		case acqFail:
-			return nil, fmt.Errorf("AcquireNextFrame が失敗した（HRESULT 0x%08X）", hr)
-		case acqReuse:
-			continue
-		}
-		if img.pix == nil {
-			if !c.have[i] {
-				return nil, fmt.Errorf("出力 %d の最初の画像が取れない", i)
+		var img dxImage
+		reuse := false
+		for attempt := 0; ; attempt++ {
+			var hr uint32
+			img, hr = p.Acquire(acquireTimeoutRetryMS(c.have[i], attempt), c.have[i])
+			switch classifyAcquire(hr, c.have[i]) {
+			case acqRebuild:
+				return nil, errDxRebuild
+			case acqFail:
+				return nil, fmt.Errorf("AcquireNextFrame が失敗した（HRESULT 0x%08X）", hr)
+			case acqReuse:
+				reuse = true
 			}
+			if reuse || img.pix != nil || c.have[i] {
+				break
+			}
+			if attempt+1 >= dxEmptyTries {
+				return nil, errDxNoContent
+			}
+		}
+		if reuse || img.pix == nil {
 			continue
 		}
 		if x, y, ok := placeOutput(c.virt, p.Rect()); ok {
