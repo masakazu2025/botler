@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -142,6 +143,62 @@ func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
 	if err != nil {
 		return toolResult("実行していない。"+err.Error(), true)
 	}
+	interval, withShots, err := parseStepsShotInterval(args)
+	if err != nil {
+		return toolResult("実行していない。"+err.Error(), true)
+	}
+	if !withShots {
+		text, isErr := s.runStepList(steps)
+		return toolResult(text, isErr)
+	}
+	// 裏で撮り続ける。撮るほうは入力の鍵を取らない。最初の 1 枚は手順を始める前に撮る
+	base := filepath.Join(s.shotsRoot(), "run-"+time.Now().Format(shotTimeLayout))
+	run, serr := startShotRun(s.shooterOrReal(), base, interval, 0, shotMaxCount)
+	if serr == nil {
+		<-run.first
+	}
+	text, isErr := s.runStepList(steps)
+	if serr != nil {
+		return toolResult(text+"\n画面は撮っていない："+serr.Error(), isErr)
+	}
+	run.kill()
+	run.finish()
+	return toolResult(text+"\n"+shotSummary(run), isErr)
+}
+
+// parseStepsShotInterval は省略可の screenshot_interval_ms を読む。
+func parseStepsShotInterval(args json.RawMessage) (time.Duration, bool, error) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(args, &obj) != nil {
+		return 0, false, nil
+	}
+	f, err := numArg(obj, "screenshot_interval_ms")
+	if err != nil {
+		return 0, false, err
+	}
+	if f == nil {
+		return 0, false, nil
+	}
+	d, err := parseShotInterval(f, "screenshot_interval_ms")
+	return d, err == nil, err
+}
+
+// shotSummary は run_steps の結果に足す、保存したフォルダーと枚数と各 1 枚のパス。
+func shotSummary(r *shotRun) string {
+	shots := r.list()
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "screenshots_dir: %s\nscreenshots_count: %d\n%s", r.dir, len(shots), r.counts())
+	if err := r.failure(); err != nil {
+		fmt.Fprintf(&sb, "screenshots_error: %v\n", err)
+	} else if r.counts().taken >= r.max {
+		fmt.Fprintf(&sb, "screenshots_note: %d 枚で撮るのを止めた（手順は続けた）\n", r.max)
+	}
+	sb.WriteString(shotLines(shots))
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+// runStepList は手順を前から順に実行し、失敗したらそこで止める。
+func (s *server) runStepList(steps []step) (string, bool) {
 	sleep := s.sleep
 	if sleep == nil {
 		sleep = time.Sleep
@@ -169,10 +226,10 @@ func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
 			res = fmt.Sprintf("waited %d ms", st.waitM)
 		}
 		if err != nil {
-			return toolResult(fmt.Sprintf("%d 番目の手順 %s が失敗したので止めた：%v\nそれまでに済んだ手順：%d 個（全部で %d 個）",
-				i+1, st.describe(), err, i, len(steps)), true)
+			return fmt.Sprintf("%d 番目の手順 %s が失敗したので止めた：%v\nそれまでに済んだ手順：%d 個（全部で %d 個）",
+				i+1, st.describe(), err, i, len(steps)), true
 		}
 		results = append(results, fmt.Sprintf("%d. %s", i+1, res))
 	}
-	return toolResult(fmt.Sprintf("%d 個の手順をすべて実行した\n%s", len(steps), strings.Join(results, "\n")), false)
+	return fmt.Sprintf("%d 個の手順をすべて実行した\n%s", len(steps), strings.Join(results, "\n")), false
 }

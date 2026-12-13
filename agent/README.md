@@ -1,6 +1,6 @@
 # Agent
 
-MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`exec_command`・`start_job`・`job_status`・`stop_job` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
+MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 ## tool
 
@@ -21,6 +21,11 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 実行の前に全体の形を確かめ、おかしければ一つも実行せずに、何番目の何がおかしいかを返す（isError）
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
+  - 省略可の `screenshot_interval_ms`（10〜60000）：指定すると、手順を流しているあいだ裏で同じ撮り方で撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは鍵を取らないので手順を待たせない。結果の末尾に `screenshots_dir`・`screenshots_count`（保存した枚数）・`shots_taken` などの 4 つの数（job_status と同じ）・各 1 枚のパス（連番・時刻・パス）を足す。保存先は `shots\run-yyyymmdd-hhmmss\`。600 枚を超えたら撮るのだけ止め、手順は続ける。範囲外や数値でない値（文字列・真偽値・オブジェクト・null）は、手順を一つも実行せずに断る（start_job の interval_ms・duration_sec・timeout_sec も数値でなければ断る）
+- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png` に PNG で保存して、絶対パス・幅・高さ・撮った時刻を返す。引数なし
+  - `GetDC(0)`・`BitBlt(SRCCOPY)`・`GetDIBits`（32bpp）で撮る（XP にもある API）。起動時に DPI 対応にしてあるので、物理ピクセルで撮る。PNG は `png.Encoder` の `BestSpeed`
+  - 画面の入力を使わないので鍵を取らない。`run_steps` の再生中でも待たずに撮れる
+  - 連射は 2 通り：`start_job` の `kind: "screenshot"`、`run_steps` の `screenshot_interval_ms`
 - `exec_command`：Windows のコマンドを 1 つ実行し、stdout・stderr・exit_code（errorlevel）を分けて返す。画面操作なしで reg・ipconfig・ping・dir・schtasks・start・PowerShell などを使うため。`run_steps` の手順には入れない
   - 引数：`command`（必須、空は断る）、`shell`（`"cmd"` が初期値、`"powershell"`、それ以外は断る）、`timeout_sec`（整数 1〜600、初期値 30）、`max_output_bytes`（整数、stdout・stderr それぞれの上限。初期値 65536、`0` は上限なし、負の数などは断る）
   - cmd は `cmd.exe /s /c "<command>"`、powershell は `powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ...`（UTF-8 出力にする前置きは `command` と別の行に置く。Get-Item などの cmdlet のエラーの表示には前置きの行が混ざらない。`Write-Error` の表示には混ざる。`& { }` で包めば避けられるが、終了コードが 0 になってしまうので包まない）。`-OutputFormat Text` をつけても stderr は CLIXML（`#< CLIXML` と XML）のまま返ることがある。XML を読み解く処理は持たない。`CmdLine` で命令行を直接渡すので、`|`・`&`・`>`・`"` は崩れない。コンソールは出さない
@@ -35,9 +40,20 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - GUI アプリは `start` を付けて起動する（付けないと終わるまで待つ）。Agent が終わっても残る。見張って止めたいなら `start_job` を使う
 
 - `start_job`：時間のかかる処理を、待たずに起動して `job_id`（1 から増える整数）を返す。並列で動かせる入口はこれ 1 つ。引数は `kind`（必須）と `args`（オブジェクト）
-  - `kind` は今は `"exec_command"` だけ。許可する kind の一覧は `jobs.go` の `jobKinds` の 1 か所。`click`・`run_steps` など画面の入力を使うもの、知らない kind、おかしい `args` は、何も起動せずに断る（isError、理由つき）
+  - `kind` は `"exec_command"` と `"screenshot"`。許可する kind の一覧は `jobs.go` の `jobKinds` の 1 か所。`click`・`run_steps` など画面の入力を使うもの、知らない kind、おかしい `args` は、何も起動せずに断る（isError、理由つき）
   - `exec_command` の `args` は exec_command と同じ `command`・`shell`・`max_output_bytes`・`timeout_sec`。ただし `timeout_sec` は 1〜3600（初期値 600）で、`0` を明示すると時間切れなし（`stop_job` で止めるか自分で終わるまで動く）。`max_output_bytes` は 1〜1048576（初期値 65536）で、`0`（上限なし）は断る（メモリを守るため）
   - 起動の仕方は exec_command と同じ（Job Object・stdin は NUL・コンソールなし・UTF-8 に直す）。子は goroutine で見張る
+  - `kind: "screenshot"`：決まった間隔で画面を撮り続ける。`args` は `interval_ms`（必須、10〜60000）・`duration_sec`（省略可、1〜3600）・`timeout_sec`（exec_command の job と同じ。`duration_sec` があれば初期値は `duration_sec` + 10 秒以上）
+    - `duration_sec` あり：その時間だけ撮って終わる。省略：`stop_job` か `timeout_sec` まで撮り、600 枚で終わる
+    - 1 job は 600 枚まで。`duration_sec` と `interval_ms` から見込んだ枚数（`duration_sec * 1000 / interval_ms + 1`）が 600 を超える指定は、何も起動せずに断る。範囲外の値も断る。不明な引数は無視する（exec_command と同じ）
+    - 撮る刻みは開始からの決まった間隔（開始 + n × 間隔）。1 枚にかかる時間で間隔がずれていかない。撮るのが間に合わなかった刻みは飛ばす
+    - 撮る goroutine は刻みごとに BitBlt と GetDIBits で生のビットマップ（BGRA）を取ってキューに積むだけにする。PNG（BestSpeed）化と書き込みは、別の goroutine が並列に進める（数は `NumCPU()-1`、最小 1・最大 4）。ファイル名の連番と時刻は撮った時点のもの（保存の順は前後してよい）
+    - キューに積んでいる生のデータの合計は、job ごとではなく、全部の連射（`start_job` の screenshot と `run_steps` の `screenshot_interval_ms`）を合わせて 256 MiB まで（exe は 32 ビットなので。プロセスで 1 つのカウンター）。上限に達しているあいだの刻みは、どの連射も撮らずに飛ばし、数える。連射が終わって（保存し終えて）ほかに動いている連射がなくなったら、`debug.FreeOSMemory` で OS にメモリを返す。上限が数えるのはキューに積んだ生のデータだけで、PNG 化の途中のバッファなどは入らない。保存が追いつかない場面では、プロセスのメモリ（作業セット）は上限の約 2.5 倍、650 MiB ほどまで増えうる（#19 の Measure で 620 MiB）
+    - 数の行の意味：`shots_taken` は撮った枚数、`shots_saved` は保存できた枚数、`skipped_memory` はメモリの上限で飛ばした刻みの数、`skipped_late` は撮るのが刻みに間に合わず飛ばした刻みの数
+    - 止めたとき（`duration_sec`・`stop_job`・`timeout_sec`・600 枚）は、撮るのを止め、キューに残った分を全部保存してから job を終える（`state` が終わりになるのは保存し終えてから）
+    - 保存先は `shots\job<番号>-yyyymmdd-hhmmss\0001.png`、`0002.png` …
+    - `job_status` は `state`・`exit_code`（正常に終われば 0。撮れなかった・保存できなかったら 1 で、`error:` に理由）・`dir` と、`shots_taken`（撮った枚数）・`shots_saved`（保存した枚数）・`skipped_memory`（メモリの上限で飛ばした数）・`skipped_late`（撮るのが間に合わず飛ばした数）を running のあいだも返し、保存できた 1 枚ごとに 1 行（連番順。連番・撮った時刻（ミリ秒）・絶対パス）を返す
+    - 同時 3 つの上限に数える
   - 同時に動いている job は 3 つまで。4 つ目は起動せずに断る（上限の数つき、isError）
   - `start` は付けない。待たずに戻るのは start_job そのものなので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで上限の 1 つを使う。`timeout_sec` を省くと 600 秒で止まるので、開いたままにするなら `0` を明示する。Agent が終わると一緒に止まる。`start` を付けると本体の cmd がすぐ終わり、job の後始末でアプリも止まる
   - 使い分け：Agent が終わっても開いたままにしたいアプリは、`exec_command` に `start` を付けて起動する。見張って、あとで止めたいものは、`start_job` に `start` を付けずに起動する
@@ -47,7 +63,7 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 ## 並列と画面の入力の鍵
 
 - `tools/call` は goroutine で並列に処理する（`initialize` など、ほかのメッセージは今までどおり順に処理する）。返事の書き出しは 1 か所で直列にして、1 行が混ざらないようにする。返事の順は、呼んだ順とは限らない（`id` で対応づける）。入力が閉じたら、処理中の `tools/call` の返事を書き終えてから終わる
-- tool ごとに「画面の入力を使うか」を `mcp.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `exec_command`・`start_job`・`job_status`・`stop_job`
+- tool ごとに「画面の入力を使うか」を `mcp.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job`
 - 画面の入力を使う tool は、Agent の中の 1 つの鍵（mutex）を取ってから動く。`run_steps` は全手順のあいだ鍵を持つ。だから画面の入力は同時に 1 つしか動かない。鍵を使わない tool は、画面の入力を待たずに動く
 - Agent が終わる（stdin が閉じる）と、`start_job` で起動したものは子の木ごと止まる。start_job 用の Job Object には `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて（`SetInformationJobObject`、`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`）、Agent のプロセスが終わるとハンドルが閉じるため。job が自分で終わったときも、読み終えたあとにハンドルを閉じるので、残っていた子（`start` で起動したものなど）は止まる。`exec_command` の Job Object には付けない（`start` で起動した GUI アプリが、コマンドが終わったあとも残れるように）
 - 同時に動かせる 3 つの数え方：job の本体のプロセスが終わったら（時間切れ・`stop_job` で止めた場合も）、すぐ数から外す。出力の読み残しは、そのあと裏で読み終える（孫が出力の端を握っていても約 1 秒で打ち切る）。`job_status` の `state` は、出力を読み終えてから `exited`・`timed_out`・`stopped` に変える。`state` が終わりなら出力は出そろっている

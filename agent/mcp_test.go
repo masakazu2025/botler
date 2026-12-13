@@ -68,8 +68,8 @@ func TestInitializeAndList(t *testing.T) {
 		t.Error("protocolVersion を返していない")
 	}
 	tools := r[1]["result"].(map[string]interface{})["tools"].([]interface{})
-	if len(tools) != 8 {
-		t.Errorf("tool は 8 つ：%d 個", len(tools))
+	if len(tools) != 9 {
+		t.Errorf("tool は 9 つ：%d 個", len(tools))
 	}
 	if r[2]["error"].(map[string]interface{})["code"].(float64) != -32601 {
 		t.Error("-32601 のはず")
