@@ -22,9 +22,9 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
   - 省略可の `screenshot_interval_ms`（10〜60000）：指定すると、手順を流しているあいだ裏で同じ撮り方で撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは鍵を取らないので手順を待たせない。結果の末尾に `screenshots_dir`・`screenshots_count`（保存した枚数）・`shots_taken` などの 4 つの数と、`capture`（`dxgi`・`gdi`・両方なら `mixed (dxgi N, gdi M)`）・`grab_avg_ms`・`grab_max_ms`（取り込み 1 回の平均と最大。job_status と同じ）・各 1 枚のパス（連番・時刻・パス）を足す。保存先は `shots\run-yyyymmdd-hhmmss\`。600 枚を超えたら撮るのだけ止め、手順は続ける。範囲外や数値でない値（文字列・真偽値・オブジェクト・null）は、手順を一つも実行せずに断る（start_job の interval_ms・duration_sec・timeout_sec も数値でなければ断る）
-- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png` に PNG で保存して、絶対パス・幅・高さ・撮った時刻・`capture`（撮った方式。`dxgi` か `gdi`）・`grab_ms`（取り込み＝PNG 化の前までにかかった ms）を返す。引数なし
+- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png`（保存先は設定 `screenshot.dir`）に PNG で保存して、絶対パス・幅・高さ・撮った時刻・`capture`（撮った方式。`dxgi` か `gdi`）・`grab_ms`（取り込み＝PNG 化の前までにかかった ms）を返す。引数なし
   - 撮り方：Windows 8 以降は DXGI Desktop Duplication（`d3d11.dll`・`dxgi.dll` を遅延ロードし、COM は cgo なしで vtable を直接呼ぶ。出力ごとの画像を仮想スクリーンの座標に並べて 1 枚にする）。使えないときは GDI（BitBlt）に戻る：XP などで DLL・関数がない、回転したモニターがある、作れない・撮れない（失敗後は 1 秒あけて再び試す間、GDI で撮る）、`ACCESS_LOST`（解像度の変更・UAC・ロック画面など）のときは作り直し、作り直せなければその回は GDI。画面が動かず新しい画像がないときは、前の画像をもう一度使う（連射の刻みを潰さない）
-  - 環境変数 `BOTLER_SHOT=gdi` のときは DXGI を試さず、いつも GDI で撮る（比べるため）
+  - 設定 `screenshot.method` が `"gdi"` のときは DXGI を試さず、いつも GDI で撮る（比べるため。初期値は `"auto"`）。環境変数 `BOTLER_SHOT` は使わない
   - `GetDC(0)`・`BitBlt(SRCCOPY)`・`GetDIBits`（32bpp）で撮る（XP にもある API）。起動時に DPI 対応にしてあるので、物理ピクセルで撮る。PNG は `png.Encoder` の `BestSpeed`
   - 画面の入力を使わないので鍵を取らない。`run_steps` の再生中でも待たずに撮れる
   - 連射は 2 通り：`start_job` の `kind: "screenshot"`、`run_steps` の `screenshot_interval_ms`
@@ -72,6 +72,49 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 - 同時に動かせる 3 つの数え方：job の本体のプロセスが終わったら（時間切れ・`stop_job` で止めた場合も）、すぐ数から外す。出力の読み残しは、そのあと裏で読み終える（孫が出力の端を握っていても約 1 秒で打ち切る）。`job_status` の `state` は、出力を読み終えてから `exited`・`timed_out`・`stopped` に変える。`state` が終わりなら出力は出そろっている
 
 キーの呼び名と VK の対応表は呼ぶ側が持つ。Agent は VK だけを知っている。
+
+## 設定（botler.json）
+
+上限・初期値・保存先・撮り方は、exe と同じフォルダーの `botler.json` で変えられる。書き換えて Agent を起動し直せば効く（ビルドし直さない）。
+
+- 項目はすべて省略できる。省略した項目は、ここに書いた初期値のまま。ファイルがなければ全部初期値で、今までと同じ動き
+- 全部の初期値を書いたサンプルが [botler.example.json](botler.example.json)。コピーして `botler.json` にし、変えたいところだけ残すとよい（ほかは消してよい）
+- 悪い設定（壊れた JSON・知らないキー・型違い・意味のない値）のときは、起動せずに stderr に「どのキーがなぜ悪いか」を出して終了コード 1 で終わる。値が範囲の外とは、0 以下、初期値が上限より大きい、`method` が `auto`・`gdi` 以外、など
+- tool の説明文（`tools/list`）に出る数（「3 個まで」「1〜3600」「600 枚」「256 MiB」など）は、設定の値から作る。説明と動きは食い違わない
+- 起動時に 1 回だけ読む。動いている Agent には効かない
+
+| キー | 初期値 | 意味 |
+| --- | --- | --- |
+| `exec_command.default_timeout_sec` | 30 | exec_command の `timeout_sec` を省いたときの秒数（1〜上限） |
+| `exec_command.max_timeout_sec` | 600 | `timeout_sec` の上限（1 以上） |
+| `exec_command.default_max_output_bytes` | 65536 | `max_output_bytes` を省いたときの値（0〜上限。0 は上限なし） |
+| `exec_command.max_max_output_bytes` | 1073741824 | `max_output_bytes` の上限（1 以上） |
+| `jobs.max_running` | 3 | 同時に動かせる job の数（1 以上） |
+| `jobs.max_finished` | 16 | 終わった job を覚えておく数（1 以上） |
+| `jobs.default_timeout_sec` | 600 | start_job の `timeout_sec` を省いたときの秒数（1〜上限）。連射の job も同じ |
+| `jobs.max_timeout_sec` | 3600 | start_job の `timeout_sec` の上限（1 以上） |
+| `jobs.default_max_output_bytes` | 65536 | start_job の `max_output_bytes` を省いたときの値（1〜上限） |
+| `jobs.max_max_output_bytes` | 1048576 | start_job の `max_output_bytes` の上限（1 以上） |
+| `screenshot.dir` | `"shots"` | 画像の保存先。相対なら exe のフォルダーから、絶対（`D:\\pics` など。JSON では `\` を 2 つ書く）ならそのまま |
+| `screenshot.method` | `"auto"` | 撮り方。`"auto"`（DXGI を試し、だめなら GDI）か `"gdi"`（いつも GDI）。以前の `BOTLER_SHOT=gdi` と同じ |
+| `screenshot.min_interval_ms` | 10 | 連射の間隔の下限（1 以上） |
+| `screenshot.max_interval_ms` | 60000 | 連射の間隔の上限（下限以上） |
+| `screenshot.max_duration_sec` | 3600 | start_job の screenshot の `duration_sec` の上限（1 以上） |
+| `screenshot.max_count` | 600 | 1 job（1 回の run_steps）で撮る枚数の上限（1 以上） |
+| `screenshot.memory_limit_mib` | 256 | キューに積む生のビットマップの合計の上限（MiB。1 以上） |
+| `run_steps.max_steps` | 100 | run_steps の手順の数の上限（1 以上） |
+| `run_steps.max_wait_ms` | 10000 | `wait_ms` の上限（0 以上） |
+
+例（job を 5 つまで、保存先を別のフォルダーに、いつも GDI で撮る）：
+
+```json
+{
+  "jobs": { "max_running": 5 },
+  "screenshot": { "dir": "D:\\pics", "method": "gdi" }
+}
+```
+
+内部の仕組みの定数（DXGI の待ち時間、tool 名、状態名、時刻の書式、`run_steps` の最小値など）は設定にしない。
 
 ## ビルド
 

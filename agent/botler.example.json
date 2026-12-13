@@ -1,0 +1,29 @@
+{
+  "exec_command": {
+    "default_timeout_sec": 30,
+    "max_timeout_sec": 600,
+    "default_max_output_bytes": 65536,
+    "max_max_output_bytes": 1073741824
+  },
+  "jobs": {
+    "max_running": 3,
+    "max_finished": 16,
+    "default_timeout_sec": 600,
+    "max_timeout_sec": 3600,
+    "default_max_output_bytes": 65536,
+    "max_max_output_bytes": 1048576
+  },
+  "screenshot": {
+    "dir": "shots",
+    "method": "auto",
+    "min_interval_ms": 10,
+    "max_interval_ms": 60000,
+    "max_duration_sec": 3600,
+    "max_count": 600,
+    "memory_limit_mib": 256
+  },
+  "run_steps": {
+    "max_steps": 100,
+    "max_wait_ms": 10000
+  }
+}

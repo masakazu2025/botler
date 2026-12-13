@@ -9,9 +9,11 @@ import (
 	"unicode/utf8"
 )
 
-const (
+const minTimeoutSec = 1
+
+// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
+var (
 	defaultTimeoutSec = 30
-	minTimeoutSec     = 1
 	maxTimeoutSec     = 600
 	defaultMaxOutput  = 65536   // max_output_bytes の初期値（stdout・stderr それぞれ）
 	maxMaxOutput      = 1 << 30 // max_output_bytes の上限
@@ -47,7 +49,11 @@ type execLimits struct {
 	zeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
 }
 
-var execCommandLimits = execLimits{"exec_command", defaultTimeoutSec, maxTimeoutSec, defaultMaxOutput, 0, maxMaxOutput, false}
+var execCommandLimits = makeExecCommandLimits()
+
+func makeExecCommandLimits() execLimits {
+	return execLimits{"exec_command", defaultTimeoutSec, maxTimeoutSec, defaultMaxOutput, 0, maxMaxOutput, false}
+}
 
 func parseExecArgs(raw json.RawMessage) (execArgs, error) {
 	return parseExecArgsWith(raw, execCommandLimits)

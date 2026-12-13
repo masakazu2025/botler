@@ -9,13 +9,17 @@ import (
 	"time"
 )
 
+// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
+var (
+	maxRunningJobs    = 3  // 同時に動かせる job の数
+	maxFinishedJobs   = 16 // 終わった job を覚えておく数（新しいほうから）
+	jobDefaultTimeout = 600
+	jobMaxTimeout     = 3600
+	jobDefaultMaxOut  = 65536
+	jobMaxMaxOut      = 1 << 20
+)
+
 const (
-	maxRunningJobs     = 3  // 同時に動かせる job の数
-	maxFinishedJobs    = 16 // 終わった job を覚えておく数（新しいほうから）
-	jobDefaultTimeout  = 600
-	jobMaxTimeout      = 3600
-	jobDefaultMaxOut   = 65536
-	jobMaxMaxOut       = 1 << 20
 	jobStopWait        = 5 * time.Second
 	jobStateRunning    = "running"
 	jobStateExited     = "exited"
@@ -28,7 +32,11 @@ const (
 )
 
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
-var jobLimits = execLimits{execCommandKindKey, jobDefaultTimeout, jobMaxTimeout, jobDefaultMaxOut, 1, jobMaxMaxOut, true}
+var jobLimits = makeJobLimits()
+
+func makeJobLimits() execLimits {
+	return execLimits{execCommandKindKey, jobDefaultTimeout, jobMaxTimeout, jobDefaultMaxOut, 1, jobMaxMaxOut, true}
+}
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。

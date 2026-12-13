@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"sync"
 	"syscall"
 	"time"
@@ -321,7 +320,7 @@ func (s *dxSession) openOutput(sc *dxScratch, d *dxDevice, out uintptr) (*dxOutp
 	return &dxOutputPlane{sc: sc, dev: d, dup: sc.obj1, rect: rect}, nil
 }
 
-// autoShooter は DXGI Desktop Duplication で撮り、使えないとき（XP・失敗・BOTLER_SHOT=gdi）は GDI で撮る。
+// autoShooter は DXGI Desktop Duplication で撮り、使えないとき（XP・失敗・設定の method が gdi）は GDI で撮る。
 type autoShooter struct {
 	gdi *realShooter
 
@@ -398,7 +397,7 @@ func (a *autoShooter) grabDXGI() *rawShot {
 }
 
 func (a *autoShooter) Grab() (*rawShot, error) {
-	if shotModeFromEnv(os.Getenv("BOTLER_SHOT")) != methodGDI {
+	if shotMethod != methodGDI {
 		if raw := a.grabDXGI(); raw != nil {
 			return raw, nil
 		}
