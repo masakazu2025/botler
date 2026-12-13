@@ -152,8 +152,9 @@ func (p *dxOutputPlane) Acquire(timeoutMS uint32, have bool) (dxImage, uint32) {
 		return dxImage{}, hr
 	}
 	res := sc.obj1
-	if have && sc.fi.lastPresentTime == 0 {
-		// マウスだけの更新：画面は変わっていない
+	if sc.fi.lastPresentTime == 0 {
+		// マウスだけの更新（have のとき：画面は変わっていない）、または作った直後の中身のない面
+		// （!have のとき：まだデスクトップの画像が入っていない。使わず、呼ぶ側が受け取り直す）
 		comRelease(res)
 		vcall(p.dup, vtDupReleaseFrame)
 		return dxImage{}, 0
@@ -380,6 +381,10 @@ func (a *autoShooter) grabDXGI() *rawShot {
 		return nil
 	}
 	raw, err := a.sess.comp.grab()
+	if err == errDxNoContent {
+		// 中身が来なかった：作りは壊れていないので、そのまま持ち、この回だけ GDI で撮る（次の回でまた受け取る）
+		return nil
+	}
 	if err == errDxRebuild {
 		// ACCESS_LOST（解像度の変更・UAC・ロック画面など）：作り直して、もう 1 回だけ撮る
 		a.closeSession()
@@ -387,6 +392,9 @@ func (a *autoShooter) grabDXGI() *rawShot {
 			return nil
 		}
 		raw, err = a.sess.comp.grab()
+		if err == errDxNoContent {
+			return nil
+		}
 	}
 	if err != nil {
 		a.closeSession()
