@@ -1,0 +1,68 @@
+import threading
+import time
+
+import pytest
+
+from botler_server.api import create_app
+from botler_server.errors import AgentError
+from botler_server.models import ResultMessage
+from botler_server.repository import InMemoryRunRepository
+from botler_server.service import RunService
+
+TOKEN = "0123456789abcdef-token"
+
+
+class FakeAgent:
+    """送られた命令を覚え、決めた応答（結果・失敗）を返す偽の Agent。"""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, dict]] = []
+        self.service: RunService | None = None
+        self.fail_on: dict[str, str] = {}  # tool -> send 失敗の理由
+        self.error_result_tools: set[str] = set()
+        self.silent_tools: set[str] = set()
+
+    def send(self, command_id: str, tool: str, arguments: dict) -> None:
+        self.sent.append((command_id, tool, arguments))
+        if tool in self.fail_on:
+            raise AgentError(self.fail_on[tool])
+        if tool in self.silent_tools:
+            return
+        is_error = tool in self.error_result_tools
+        msg = ResultMessage(command_id, tool, is_error, f"{tool} done")
+        assert self.service is not None
+        threading.Thread(target=self.service.receive_result, args=(msg,)).start()
+
+
+def wait_until(cond, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+@pytest.fixture
+def agent():
+    return FakeAgent()
+
+
+@pytest.fixture
+def make_service(agent):
+    def _make(step_timeout_s=2.0, sleep=lambda s: None):
+        service = RunService(InMemoryRunRepository(), agent, step_timeout_s, sleep=sleep)
+        agent.service = service
+        return service
+
+    return _make
+
+
+@pytest.fixture
+def service(make_service):
+    return make_service()
+
+
+@pytest.fixture
+def client(service):
+    return create_app(service, TOKEN).test_client()

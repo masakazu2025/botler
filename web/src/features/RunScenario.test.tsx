@@ -1,0 +1,101 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
+import { RunScenario } from "./RunScenario";
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function runView(state: string, steps: Array<Record<string, unknown>>) {
+  return { run_id: "r1", state, steps };
+}
+
+const step = (over: Record<string, unknown>) => ({
+  index: 1,
+  tool: "click",
+  arguments: { x: 0, y: 0 },
+  state: "pending",
+  text: "",
+  error: null,
+  ...over,
+});
+
+describe("STEP の編集", () => {
+  it("足す・動かす・消す", async () => {
+    const user = userEvent.setup();
+    render(<RunScenario />);
+    await user.click(screen.getByRole("button", { name: "STEP を足す" }));
+    expect(screen.getAllByRole("group")).toHaveLength(2);
+
+    await user.selectOptions(screen.getByLabelText("STEP 2 の tool"), "wait");
+    await user.type(screen.getByLabelText("STEP 2 の ミリ秒"), "100");
+    const second = screen.getByRole("group", { name: "STEP 2" });
+    await user.click(within(second).getByRole("button", { name: "上へ" }));
+    expect(screen.getByLabelText("STEP 1 の tool")).toHaveValue("wait");
+
+    await user.click(within(screen.getByRole("group", { name: "STEP 1" })).getByRole("button", { name: "消す" }));
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.getByLabelText("STEP 1 の tool")).toHaveValue("click");
+  });
+});
+
+describe("流す", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("送って、取りに行き、終わりで止まる", async () => {
+    const user = userEvent.setup();
+    const f = vi.mocked(fetch);
+    f.mockResolvedValueOnce(json({ run_id: "r1" }, 202))
+      .mockResolvedValueOnce(json(runView("running", [step({ state: "running" })])))
+      .mockResolvedValueOnce(json(runView("failed", [step({ state: "failed", error: "窓がない" }), step({ index: 2, state: "skipped" })])));
+    render(<RunScenario />);
+    await user.type(screen.getByLabelText("STEP 1 の x"), "5");
+    await user.click(screen.getByRole("button", { name: "流す" }));
+    expect(screen.getByRole("button", { name: "流す" })).toBeDisabled();
+
+    await screen.findByText(/STEP 1 で失敗：窓がない/, undefined, { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "流す" })).toBeEnabled());
+    expect(screen.getByText("飛ばした")).toBeInTheDocument();
+    expect(f).toHaveBeenCalledTimes(3);
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe("/api/runs");
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      steps: [{ tool: "click", arguments: { x: 5, y: 0 } }],
+    });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it("400 を画面に出す", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: { code: "invalid_request", message: "x が足りない" } }, 400));
+    render(<RunScenario />);
+    await user.click(screen.getByRole("button", { name: "流す" }));
+    expect(await screen.findByText(/x が足りない（400）/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "流す" })).toBeEnabled();
+  });
+
+  it("つながらないときを画面に出す", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("fail"));
+    render(<RunScenario />);
+    await user.click(screen.getByRole("button", { name: "流す" }));
+    expect(await screen.findByText("Server につながらない")).toBeInTheDocument();
+  });
+
+  it("404 を画面に出す", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json({ run_id: "r1" }, 202))
+      .mockResolvedValueOnce(json({ error: { code: "not_found", message: "run がない" } }, 404));
+    render(<RunScenario />);
+    await user.click(screen.getByRole("button", { name: "流す" }));
+    expect(await screen.findByText(/run がない（404）/)).toBeInTheDocument();
+  });
+});

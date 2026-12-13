@@ -1,0 +1,20 @@
+name: web
+
+on:
+  pull_request:
+    paths: [web/**, .github/scripts/web.sh, .github/workflows/web.yml]
+  push:
+    branches: [main]
+    paths: [web/**, .github/scripts/web.sh, .github/workflows/web.yml]
+
+jobs:
+  web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: bash .github/scripts/web.sh
