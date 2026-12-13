@@ -590,15 +590,6 @@ func resolveShotDir(dir string) string {
 	return filepath.Join(filepath.Dir(exe), dir)
 }
 
-// shotsDirDesc は tool の説明文に載せる保存先。相対なら「exe と同じフォルダーの」を付ける。
-func shotsDirDesc() string {
-	d := strings.TrimRight(shotDirSetting, `\/`)
-	if filepath.IsAbs(shotDirSetting) {
-		return d
-	}
-	return "exe と同じフォルダーの " + d
-}
-
 func (s *server) shooterOrReal() shooter {
 	if s.shooter != nil {
 		return s.shooter

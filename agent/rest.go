@@ -219,8 +219,8 @@ func restIDOK(id string) bool {
 }
 
 func knownTool(name string) bool {
-	for _, t := range toolList() {
-		if t.(map[string]interface{})["name"] == name {
+	for _, t := range toolNames {
+		if t == name {
 			return true
 		}
 	}

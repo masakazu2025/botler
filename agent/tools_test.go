@@ -32,7 +32,7 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 }
 
 func TestToolList(t *testing.T) {
-	if n := len(toolList()); n != 9 {
+	if n := len(toolNames); n != 9 {
 		t.Errorf("tool は 9 つ：%d 個", n)
 	}
 	for _, name := range []string{"click", "press_key", "focus_window", "run_steps", "screenshot", "exec_command", "start_job", "job_status", "stop_job"} {
