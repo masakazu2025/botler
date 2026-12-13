@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"os"
 	"sync"
 	"syscall"
@@ -116,18 +117,23 @@ func (s *realShooter) Grab() (*rawShot, error) {
 	return &rawShot{w: int(w), h: int(h), pix: pix, method: methodGDI}, nil
 }
 
-func (*realShooter) Save(raw *rawShot, path string) error {
+// Encode は生のデータを PNG にして w に書く。raw は書き換える。
+func (*realShooter) Encode(raw *rawShot, w io.Writer) error {
 	pix := raw.pix
 	for i := 0; i < len(pix); i += 4 {
 		pix[i], pix[i+2], pix[i+3] = pix[i+2], pix[i], 255
 	}
 	img := &image.RGBA{Pix: pix, Stride: raw.w * 4, Rect: image.Rect(0, 0, raw.w, raw.h)}
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	return enc.Encode(w, img)
+}
+
+func (s *realShooter) Save(raw *rawShot, path string) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	err = enc.Encode(f, img)
+	err = s.Encode(raw, f)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

@@ -140,6 +140,11 @@ func parseSteps(args json.RawMessage) ([]step, error) {
 
 // runSteps は手順を前から順に実行し、失敗したらそこで止める。
 func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
+	return s.runStepsMem(args, nil)
+}
+
+// runStepsMem は mem が nil でなければ、連射の画像をファイルにせず mem に入れる。
+func (s *server) runStepsMem(args json.RawMessage, mem *memShots) map[string]interface{} {
 	steps, err := parseSteps(args)
 	if err != nil {
 		return toolResult("実行していない。"+err.Error(), true)
@@ -154,7 +159,7 @@ func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
 	}
 	// 裏で撮り続ける。撮るほうは入力の鍵を取らない。最初の 1 枚は手順を始める前に撮る
 	base := filepath.Join(s.shotsRoot(), "run-"+time.Now().Format(shotTimeLayout))
-	run, serr := startShotRun(s.shooterOrReal(), base, interval, 0, shotMaxCount)
+	run, serr := startShotRunTo(s.shooterOrReal(), base, interval, 0, shotMaxCount, mem)
 	if serr == nil {
 		<-run.first
 	}
@@ -188,7 +193,12 @@ func parseStepsShotInterval(args json.RawMessage) (time.Duration, bool, error) {
 func shotSummary(r *shotRun) string {
 	shots := r.list()
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "screenshots_dir: %s\nscreenshots_count: %d\n%s", r.dir, len(shots), r.counts())
+	if r.mem != nil {
+		fmt.Fprintf(&sb, "screenshots_prefix: %s\n", r.dir) // メモリのまま結果に添える（フォルダーは作らない）
+	} else {
+		fmt.Fprintf(&sb, "screenshots_dir: %s\n", r.dir)
+	}
+	fmt.Fprintf(&sb, "screenshots_count: %d\n%s", len(shots), r.counts())
 	if err := r.failure(); err != nil {
 		fmt.Fprintf(&sb, "screenshots_error: %v\n", err)
 	} else if r.counts().taken >= r.max {
