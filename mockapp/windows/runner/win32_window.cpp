@@ -3,6 +3,9 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <cwctype>
+#include <string>
+
 #include "resource.h"
 
 namespace {
@@ -111,6 +114,27 @@ void WindowClassRegistrar::UnregisterWindowClass() {
   class_registered_ = false;
 }
 
+// %LOCALAPPDATA%\botler\mockapp\settings.ini の [window] maximized を読む。
+// false のときだけ通常の大きさ。ファイルや値がなければ最大化（Dart 側と同じ既定）。
+static bool ReadStartMaximized() {
+  wchar_t path[MAX_PATH];
+  if (ExpandEnvironmentStrings(
+          L"%LOCALAPPDATA%\\botler\\mockapp\\settings.ini", path,
+          MAX_PATH) == 0) {
+    return true;
+  }
+  wchar_t value[64];
+  GetPrivateProfileString(L"window", L"maximized", L"true", value, 64, path);
+  // 値の後ろのコメント（空白・; ・#）を落とし、小文字で比べる
+  std::wstring v;
+  for (const wchar_t* c = value; *c && *c != L' ' && *c != L'\t' &&
+                                 *c != L';' && *c != L'#';
+       ++c) {
+    v += static_cast<wchar_t>(towlower(*c));
+  }
+  return v != L"false";
+}
+
 Win32Window::Win32Window() {
   ++g_active_window_count;
 }
@@ -146,10 +170,28 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
 
+  start_maximized_ = ReadStartMaximized();
+  if (start_maximized_) {
+    // 最初のフレームを最大化に近い大きさで描くよう、見えないうちに広げておく。
+    // 元に戻したときの大きさは、広げる前のものにする（Show で戻す）
+    normal_placement_.length = sizeof(WINDOWPLACEMENT);
+    GetWindowPlacement(window, &normal_placement_);
+    MONITORINFO mi = {sizeof(MONITORINFO)};
+    if (GetMonitorInfo(monitor, &mi)) {
+      const RECT& r = mi.rcWork;
+      MoveWindow(window, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 FALSE);
+    }
+  }
+
   return OnCreate();
 }
 
 bool Win32Window::Show() {
+  if (start_maximized_) {
+    normal_placement_.showCmd = SW_SHOWMAXIMIZED;
+    return SetWindowPlacement(window_handle_, &normal_placement_);
+  }
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }
 

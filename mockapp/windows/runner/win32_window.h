@@ -95,6 +95,10 @@ class Win32Window {
   // window handle for top level window.
   HWND window_handle_ = nullptr;
 
+  // settings.ini の [window] maximized が false でなければ、最大化で表示する。
+  bool start_maximized_ = false;
+  WINDOWPLACEMENT normal_placement_ = {};
+
   // window handle for hosted content.
   HWND child_content_ = nullptr;
 };

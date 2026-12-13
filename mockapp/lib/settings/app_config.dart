@@ -23,6 +23,9 @@ default_status=open  ; all / open / done
 
 [database]
 path=                ; 空なら tasks.db（このフォルダー）
+
+[window]
+maximized=true       ; false なら通常の大きさで起動する（true / false）
 ''';
 
 /// 設定 1 項目を、どこから読んだかと一緒に持つ（設定画面に出す）。
@@ -46,6 +49,7 @@ class AppConfig {
     required this.ascending,
     required this.defaultStatus,
     required this.dbPath,
+    this.startMaximized = true,
     required this.iniPath,
     required this.csvPath,
     required this.categories,
@@ -64,6 +68,7 @@ class AppConfig {
   final bool ascending;
   final StatusFilter defaultStatus;
   final String dbPath;
+  final bool startMaximized;
   final String iniPath;
   final String csvPath;
   final List<Category> categories;
@@ -83,6 +88,7 @@ class AppConfig {
     ascending: ascending,
     defaultStatus: defaultStatus,
     dbPath: dbPath,
+    startMaximized: startMaximized,
     iniPath: iniPath,
     csvPath: csvPath,
     categories: categories,
@@ -266,6 +272,15 @@ AppConfig loadConfig({
     (_) {},
   );
 
+  final startMaximized = pick(
+    'window',
+    'maximized',
+    {'true': true, 'false': false},
+    true,
+    'true',
+    (_) {},
+  );
+
   final dbRaw = ini['database']?['path'];
   if (dbRaw == null || dbRaw.isEmpty) {
     iniEntries.add(SettingEntry('[database] path', dbPath, '既定値'));
@@ -298,6 +313,7 @@ AppConfig loadConfig({
     ascending: ascending,
     defaultStatus: status,
     dbPath: dbPath,
+    startMaximized: startMaximized,
     iniPath: iniPath,
     csvPath: csvPath,
     categories: categories,

@@ -33,6 +33,7 @@ void main() {
   );
   runApp(MockApp(config: config, controller: controller));
   // タイトルバーの題名は、最初のフレームでウィンドウができてから変える
+  // 最大化（[window] maximized）は、ちらつかないよう windows/runner が表示するときに行う
   WidgetsBinding.instance.addPostFrameCallback(
     (_) => setNativeWindowTitle(config.windowTitle),
   );

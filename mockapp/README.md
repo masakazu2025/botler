@@ -49,6 +49,9 @@ default_status=open  ; all / open / done
 
 [database]
 path=                ; 空なら %LOCALAPPDATA%\botler\mockapp\tasks.db
+
+[window]
+maximized=true       ; false なら通常の大きさで起動する（true / false）
 ```
 
 ### categories.csv（カテゴリのマスタ）

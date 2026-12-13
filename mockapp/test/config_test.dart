@@ -19,6 +19,7 @@ void main() {
     expect(c.windowTitle, defaultWindowTitle);
     expect(c.sort, SortKey.due);
     expect(c.defaultStatus, StatusFilter.open);
+    expect(c.startMaximized, isTrue);
     expect(c.categories.length, 4);
     expect(c.problems, isEmpty);
     expect(c.registryEntries.every((e) => e.source == '既定値'), isTrue);
@@ -26,7 +27,7 @@ void main() {
 
   test('レジストリと ini の値を読む', () {
     File('${dir.path}/settings.ini').writeAsStringSync(
-      '[list]\nsort=title\norder=desc\ndefault_status=all\n[database]\npath=D:\\x.db\n',
+      '[list]\nsort=title\norder=desc\ndefault_status=all\n[database]\npath=D:\\x.db\n[window]\nmaximized=false\n',
     );
     final c = loadConfig(
       registry: FakeRegistryReader({
@@ -42,6 +43,7 @@ void main() {
     expect(c.ascending, isFalse);
     expect(c.defaultStatus, StatusFilter.all);
     expect(c.dbPath, 'D:\\x.db');
+    expect(c.startMaximized, isFalse);
   });
 
   test('不正な値は既定値に戻して理由を残す', () {
