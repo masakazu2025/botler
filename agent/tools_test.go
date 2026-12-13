@@ -26,9 +26,9 @@ func (f *fakeInput) PressKey(k keyCombo) error {
 	return nil
 }
 
-// callTool は mem なしで tool を動かす（テスト用）。
+// callTool は空の mem を渡して tool を動かす（テスト用）。
 func (s *server) callTool(name string, args json.RawMessage) map[string]interface{} {
-	return s.callToolMem(name, args, nil)
+	return s.callToolMem(name, args, &memShots{})
 }
 
 func TestToolList(t *testing.T) {
@@ -234,7 +234,7 @@ func TestRunStepsWait(t *testing.T) {
 	var slept []time.Duration
 	f := &fakeInput{}
 	s := &server{input: f, sleep: func(d time.Duration) { slept = append(slept, d) }}
-	res := s.runSteps([]byte(`{"steps":[{"wait_ms":200},{"wait_ms":0}]}`))
+	res := s.runSteps([]byte(`{"steps":[{"wait_ms":200},{"wait_ms":0}]}`), &memShots{})
 	if res["isError"].(bool) || len(slept) != 2 || slept[0] != 200*time.Millisecond || slept[1] != 0 {
 		t.Errorf("slept=%v res=%v", slept, res)
 	}
@@ -259,7 +259,7 @@ func (f *failInput) FocusWindow(title string) (string, error) {
 func TestRunStepsStopsOnFailure(t *testing.T) {
 	f := &failInput{failClick: true}
 	s := &server{input: f}
-	res := s.runSteps([]byte(`{"steps":[{"press_key":"VK_A"},{"click":{"x":1,"y":2}},{"press_key":"VK_B"}]}`))
+	res := s.runSteps([]byte(`{"steps":[{"press_key":"VK_A"},{"click":{"x":1,"y":2}},{"press_key":"VK_B"}]}`), &memShots{})
 	text := res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
 	if !res["isError"].(bool) || !strings.Contains(text, "2 番目") || !strings.Contains(text, "だめ") ||
 		!strings.Contains(text, `"x": 1`) || !strings.Contains(text, "済んだ手順：1 個") {
@@ -271,7 +271,7 @@ func TestRunStepsStopsOnFailure(t *testing.T) {
 
 	f2 := &failInput{}
 	s = &server{input: f2}
-	res = s.runSteps([]byte(`{"steps":[{"focus_window":"x"},{"press_key":"VK_B"}]}`))
+	res = s.runSteps([]byte(`{"steps":[{"focus_window":"x"},{"press_key":"VK_B"}]}`), &memShots{})
 	text = res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
 	if !res["isError"].(bool) || !strings.Contains(text, "1 番目") || !strings.Contains(text, "済んだ手順：0 個") || len(f2.keys) != 0 {
 		t.Errorf("text=%q", text)
