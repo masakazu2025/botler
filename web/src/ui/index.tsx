@@ -1,6 +1,6 @@
 // Bootstrap を使うのはこのフォルダーの中だけ。
 import "bootstrap/dist/css/bootstrap.min.css";
-import type { ChangeEvent, ReactNode } from "react";
+import { useId, type ChangeEvent, type ReactNode } from "react";
 import { Alert, Badge, Button, Container, Form, Table } from "react-bootstrap";
 
 export function Page({ title, children }: { title: string; children: ReactNode }) {
@@ -83,5 +83,25 @@ export function DataTable({ children }: { children: ReactNode }) {
     <Table bordered size="sm" className="align-middle">
       {children}
     </Table>
+  );
+}
+
+export function FileInput(props: { label: string; accept: string; disabled?: boolean; onFile: (file: File) => void }) {
+  const id = useId();
+  return (
+    <Form.Group className="mb-3" controlId={id}>
+      <Form.Label className="small mb-1">{props.label}</Form.Label>
+      <Form.Control
+        type="file"
+        size="sm"
+        accept={props.accept}
+        disabled={props.disabled}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+          const file = e.target.files?.[0];
+          if (file) props.onFile(file);
+          e.target.value = "";
+        }}
+      />
+    </Form.Group>
   );
 }
