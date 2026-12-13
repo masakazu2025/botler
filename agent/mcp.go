@@ -22,6 +22,9 @@ type server struct {
 
 	inputMu sync.Mutex // 画面の入力の鍵。usesScreenInput の tool は、これを取ってから動く
 	jobs    jobManager
+
+	shooter shooter // 画面を撮る側。nil なら本物。テストでは差し替える
+	shotDir string  // 保存先。空なら実行ファイルと同じフォルダーの shots。テストでは差し替える
 }
 
 // screenInputTools は、画面の入力を使う tool（鍵を取って 1 つずつ動く）。使うかどうかを決めるのはここ 1 か所。
@@ -202,7 +205,7 @@ func toolList() []interface{} {
 		},
 		map[string]interface{}{
 			"name":        "run_steps",
-			"description": "一連の操作（クリック・キー入力・ウィンドウの前面化・待ち）を 1 回でまとめて実行する。steps に手順の配列を渡すと、前から順に最後まで実行する。1 つの手順はキーを 1 つだけ持つオブジェクトで、{\"click\": {\"x\": 100, \"y\": 200}}（click と同じ）、{\"press_key\": \"VK_CONTROL+VK_A\"}（press_key の key と同じ書き方）、{\"focus_window\": \"タイトルの一部\"}（focus_window の title と同じ。一致が 0 件・2 件以上なら失敗）、{\"wait_ms\": 200}（その間待つ。0〜10000）のどれか。手順の間に自動の待ちは入れないので、画面が変わるのを待ちたいところには wait_ms を入れる。steps は 1〜100 個。実行の前に全体の形を確かめ、おかしければ（キーが 0 個や 2 個以上、知らないキー、型違い、範囲外、press_key のキー名が解釈できない など）一つも実行せず、何番目（1 から数える）の何がおかしいかを返す。実行中に失敗したらそこで止め、何番目の手順がなぜ失敗したかと、それまでに済んだ手順の数を返す（どちらも isError）。全部済むと各手順の結果を返す。",
+			"description": "一連の操作（クリック・キー入力・ウィンドウの前面化・待ち）を 1 回でまとめて実行する。steps に手順の配列を渡すと、前から順に最後まで実行する。1 つの手順はキーを 1 つだけ持つオブジェクトで、{\"click\": {\"x\": 100, \"y\": 200}}（click と同じ）、{\"press_key\": \"VK_CONTROL+VK_A\"}（press_key の key と同じ書き方）、{\"focus_window\": \"タイトルの一部\"}（focus_window の title と同じ。一致が 0 件・2 件以上なら失敗）、{\"wait_ms\": 200}（その間待つ。0〜10000）のどれか。手順の間に自動の待ちは入れないので、画面が変わるのを待ちたいところには wait_ms を入れる。steps は 1〜100 個。実行の前に全体の形を確かめ、おかしければ（キーが 0 個や 2 個以上、知らないキー、型違い、範囲外、press_key のキー名が解釈できない など）一つも実行せず、何番目（1 から数える）の何がおかしいかを返す。実行中に失敗したらそこで止め、何番目の手順がなぜ失敗したかと、それまでに済んだ手順の数を返す（どちらも isError）。全部済むと各手順の結果を返す。省略可の screenshot_interval_ms（10〜60000）を渡すと、手順を流しているあいだ裏で画面を撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは入力の鍵を取らないので手順を待たせない。結果に保存したフォルダー・枚数（撮った・保存した・飛ばした数）・各 1 枚のパスを足す。撮れるのは 600 枚まで（超えたら撮るのだけ止め、手順は続ける）。",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -213,9 +216,15 @@ func toolList() []interface{} {
 						"maxItems":    maxSteps,
 						"items":       map[string]interface{}{"type": "object"},
 					},
+					"screenshot_interval_ms": map[string]interface{}{"type": "integer", "minimum": shotMinIntervalMS, "maximum": shotMaxIntervalMS, "description": "省略可。指定すると、手順を流しているあいだ、この間隔（ミリ秒、10〜60000）で裏で画面を撮り続ける。600 枚まで"},
 				},
 				"required": []string{"steps"},
 			},
+		},
+		map[string]interface{}{
+			"name":        "screenshot",
+			"description": "画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体）を 1 枚撮り、exe と同じフォルダーの shots\\yyyymmdd-hhmmss.mmm.png に PNG で保存して、絶対パス・幅・高さ・撮った時刻を返す。操作の前後の画面を見て、狙いどおりになったかを確かめるのに使う。画面の入力を使わないので、run_steps が動いているあいだも待たずに撮れる。連射は start_job の kind \"screenshot\"、run_steps の screenshot_interval_ms を使う。",
+			"inputSchema": map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
 		},
 		map[string]interface{}{
 			"name":        "exec_command",
@@ -233,12 +242,12 @@ func toolList() []interface{} {
 		},
 		map[string]interface{}{
 			"name":        "start_job",
-			"description": "時間のかかる処理を待たずに起動し、すぐ job_id（1 から増える整数）を返す。あとで job_status で状態と出力を取り、stop_job で止める。kind は \"exec_command\" だけ（画面の入力を使う click・run_steps などや、知らない kind は、何も起動せずに断る）。args は exec_command と同じ command・shell・max_output_bytes・timeout_sec。ただし timeout_sec は 1〜3600（初期値 600。0 を明示すると時間切れなしで、stop_job で止めるか自分で終わるまで動く）、max_output_bytes は 1〜1048576（初期値 65536。0 の上限なしは受けない）。同時に動かせるのは 3 つまで（4 つ目は断る）。画面の入力を待たないので、run_steps が動いているあいだも起動できる。",
+			"description": "時間のかかる処理を待たずに起動し、すぐ job_id（1 から増える整数）を返す。あとで job_status で状態と出力を取り、stop_job で止める。kind は \"exec_command\" と \"screenshot\"（画面の入力を使う click・run_steps などや、知らない kind は、何も起動せずに断る）。exec_command の args は command・shell・max_output_bytes・timeout_sec。ただし timeout_sec は 1〜3600（初期値 600。0 を明示すると時間切れなしで、stop_job で止めるか自分で終わるまで動く）、max_output_bytes は 1〜1048576（初期値 65536。0 の上限なしは受けない）。同時に動かせるのは 3 つまで（4 つ目は断る）。画面の入力を待たないので、run_steps が動いているあいだも起動できる。screenshot は、決まった間隔で画面を撮り続ける連射。args は interval_ms（必須、10〜60000）・duration_sec（省略可、1〜3600。あればその時間だけ撮って終わる。省略すると stop_job か timeout_sec まで、最大 600 枚）・timeout_sec（exec_command と同じ）。1 job は 600 枚まで（間隔と時間から見込んだ枚数が超える指定は断る）。撮る刻みは開始からの決まった間隔で、間に合わなかった刻みは飛ばす。撮るのは生のビットマップをメモリに積むだけで、PNG 化と保存は別の goroutine が並列に進める（積んだ合計が 256 MiB に達しているあいだの刻みは飛ばす）。止めたときも、撮れた分は保存してから終わる。保存先は shots\\job<番号>-yyyymmdd-hhmmss\\0001.png から。job_status は撮った枚数・保存した枚数・メモリの上限で飛ばした数・間に合わず飛ばした数（running のあいだも）と、保存できた 1 枚ごとに連番・時刻・パスを 1 行ずつ（連番順）返す。",
 			"inputSchema": map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"kind": map[string]interface{}{"type": "string", "enum": []string{"exec_command"}, "description": "並列で動かす種類。今は exec_command だけ"},
-					"args": map[string]interface{}{"type": "object", "description": "kind ごとの引数。exec_command なら command（必須）・shell・max_output_bytes・timeout_sec"},
+					"kind": map[string]interface{}{"type": "string", "enum": []string{"exec_command", "screenshot"}, "description": "並列で動かす種類。exec_command か screenshot"},
+					"args": map[string]interface{}{"type": "object", "description": "kind ごとの引数。exec_command なら command（必須）・shell・max_output_bytes・timeout_sec。screenshot なら interval_ms（必須）・duration_sec・timeout_sec"},
 				},
 				"required": []string{"kind", "args"},
 			},
@@ -319,6 +328,8 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 		return toolResult("focused "+t, false)
 	case "run_steps":
 		return s.runSteps(args)
+	case "screenshot":
+		return s.screenshot()
 	case "exec_command":
 		return s.execCommand(args)
 	case "start_job":

@@ -24,6 +24,7 @@ const (
 	jobStatusToolName  = "job_status"
 	stopJobToolName    = "stop_job"
 	execCommandKindKey = "exec_command"
+	screenshotKindKey  = "screenshot"
 )
 
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
@@ -32,21 +33,37 @@ var jobLimits = execLimits{execCommandKindKey, jobDefaultTimeout, jobMaxTimeout,
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。
 // 新しい kind（例：スクリーンショットの連射）は、ここに足す。
-var jobKinds = map[string]func(args json.RawMessage) (jobStarter, error){
-	execCommandKindKey: func(args json.RawMessage) (jobStarter, error) {
+var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, error){
+	execCommandKindKey: func(s *server, args json.RawMessage) (jobStarter, error) {
 		a, err := parseExecArgsWith(args, jobLimits)
 		if err != nil {
 			return nil, err
 		}
-		return func() (*spawned, int, error) {
+		return func(id int) (jobProc, int, error) {
 			p, err := spawn(a, true)
-			return p, a.timeoutSec, err
+			if err != nil {
+				return nil, 0, err
+			}
+			return &execProc{p}, a.timeoutSec, nil
 		}, nil
 	},
+	screenshotKindKey: parseScreenshotJob,
 }
 
-// jobStarter は job の子を起動する。時間切れの秒数も返す。
-type jobStarter func() (*spawned, int, error)
+// jobStarter は job の本体を起動する。引数は job_id。時間切れの秒数も返す。
+type jobStarter func(id int) (jobProc, int, error)
+
+// jobProc は job の本体（子プロセス、または撮り続ける仕事）。
+type jobProc interface {
+	waitCh() <-chan error // 終わったら 1 回だけ結果が来る
+	kill()                // 止める（終わったあとに呼んでも害はない）
+	finish()              // 終わったあとの後始末
+}
+
+// execProc は子プロセスの job。
+type execProc struct{ *spawned }
+
+func (e *execProc) waitCh() <-chan error { return e.waited }
 
 func jobKindNames() string {
 	var n []string
@@ -66,7 +83,7 @@ type job struct {
 	timedOut  bool // 時間切れで止める
 	stopReq   bool
 	maxOutput int
-	p         *spawned
+	p         jobProc
 	done      chan struct{}
 }
 
@@ -87,22 +104,25 @@ func (m *jobManager) start(st jobStarter) (int, error) {
 		return 0, fmt.Errorf("起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunningJobs, m.running)
 	}
 	m.running++
+	m.next++
+	id := m.next // 起動に失敗したら返す
 	m.mu.Unlock()
 
-	p, timeoutSec, err := st()
+	p, timeoutSec, err := st(id)
 	if err != nil {
 		m.mu.Lock()
 		m.running--
+		if m.next == id {
+			m.next--
+		}
 		m.mu.Unlock()
 		return 0, err
 	}
-	j := &job{state: jobStateRunning, p: p, done: make(chan struct{})}
-	if p.so != nil {
-		j.maxOutput = p.so.max
+	j := &job{id: id, state: jobStateRunning, p: p, done: make(chan struct{})}
+	if ep, ok := p.(*execProc); ok && ep.so != nil {
+		j.maxOutput = ep.so.max
 	}
 	m.mu.Lock()
-	m.next++
-	j.id = m.next
 	if m.jobs == nil {
 		m.jobs = map[int]*job{}
 	}
@@ -124,14 +144,14 @@ func (m *jobManager) watch(j *job, timeoutSec int) {
 	}
 	var werr error
 	select {
-	case werr = <-p.waited:
+	case werr = <-p.waitCh():
 	case <-timeout:
 		j.mu.Lock()
 		j.timedOut = true
 		j.mu.Unlock()
 		p.kill()
 		select {
-		case werr = <-p.waited:
+		case werr = <-p.waitCh():
 		case <-time.After(afterKillWait):
 		}
 	}
@@ -149,7 +169,9 @@ func (m *jobManager) watch(j *job, timeoutSec int) {
 		j.state = jobStateTimedOut
 	default:
 		j.state = jobStateExited
-		if code, err := exitCodeOf(werr); err == nil {
+		if ec, ok := p.(interface{ exitCode() int }); ok {
+			j.exitCode, j.hasExit = ec.exitCode(), true
+		} else if code, err := exitCodeOf(werr); err == nil {
 			j.exitCode, j.hasExit = code, true
 		}
 	}
@@ -197,7 +219,7 @@ func (s *server) startJob(args json.RawMessage) map[string]interface{} {
 	if len(a.Args) == 0 || json.Unmarshal(a.Args, &obj) != nil || obj == nil {
 		return toolResult("起動していない。args はオブジェクトで書く", true)
 	}
-	st, err := parse(a.Args)
+	st, err := parse(s, a.Args)
 	if err != nil {
 		return toolResult("起動していない。args がおかしい："+err.Error(), true)
 	}
@@ -217,14 +239,18 @@ func (s *server) jobStatus(args json.RawMessage) map[string]interface{} {
 	if j == nil {
 		return toolResult(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs), true)
 	}
+	if sp, ok := j.p.(*shotRun); ok {
+		return toolResult(s.shotJobStatus(j, sp), false)
+	}
+	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
-	stdout, stderr := j.p.so.snapshot(), j.p.se.snapshot()
+	stdout, stderr := ep.so.snapshot(), ep.se.snapshot()
 	j.mu.Lock()
 	state, code, hasExit := j.state, j.exitCode, j.hasExit
 	j.mu.Unlock()
 	live := state == jobStateRunning
 	if !live {
-		stdout, stderr = j.p.so.snapshot(), j.p.se.snapshot()
+		stdout, stderr = ep.so.snapshot(), ep.se.snapshot()
 	}
 
 	var sb strings.Builder
