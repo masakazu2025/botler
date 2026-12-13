@@ -1,83 +1,57 @@
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'db/task_repository.dart';
+import 'settings/app_config.dart';
+import 'settings/registry_reader.dart';
+import 'ui/app_theme.dart';
+import 'ui/task_controller.dart';
+import 'ui/task_list_page.dart';
+import 'win/native_window.dart';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // UIA から見えるよう、セマンティクスを常に有効にする
   SemanticsBinding.instance.ensureSemantics();
-  runApp(const MainApp());
-}
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      title: 'botler もどき',
-      home: Scaffold(body: RegisterPage()),
+  var config = loadConfig(registry: WindowsRegistryReader());
+  TaskRepository repo;
+  try {
+    repo = SqliteTaskRepository.open(config.dbPath);
+  } catch (e) {
+    config = config.withProblem(
+      'データベース ${config.dbPath} を開けなかったので、メモリ上で動きます：$e',
     );
+    repo = InMemoryTaskRepository();
   }
+  final controller = TaskController(
+    repo: repo,
+    categories: config.categories,
+    sort: config.sort,
+    ascending: config.ascending,
+    status: config.defaultStatus,
+  );
+  runApp(MockApp(config: config, controller: controller));
+  // タイトルバーの題名は、最初のフレームでウィンドウができてから変える
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => setNativeWindowTitle(config.windowTitle),
+  );
 }
 
-class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
-
-  @override
-  State<RegisterPage> createState() => _RegisterPageState();
-}
-
-class _RegisterPageState extends State<RegisterPage> {
-  final _name = TextEditingController();
-  final _count = TextEditingController();
-  final _rows = <String>[];
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _count.dispose();
-    super.dispose();
-  }
-
-  void _register() {
-    final name = _name.text.trim();
-    final count = _count.text.trim();
-    if (name.isEmpty || count.isEmpty) return;
-    setState(() => _rows.add('$name　$count 件'));
-    _name.clear();
-    _count.clear();
-  }
+class MockApp extends StatelessWidget {
+  const MockApp({super.key, required this.config, required this.controller});
+  final AppConfig config;
+  final TaskController controller;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _name,
-            decoration: const InputDecoration(labelText: '氏名'),
-          ),
-          TextField(
-            controller: _count,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '件数'),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(onPressed: _register, child: const Text('登録')),
-          const SizedBox(height: 16),
-          Expanded(
-            child: Semantics(
-              label: '登録一覧',
-              child: ListView.builder(
-                itemCount: _rows.length,
-                itemBuilder: (_, i) => ListTile(title: Text(_rows[i])),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return MaterialApp(
+      title: config.windowTitle,
+      debugShowCheckedModeBanner: false,
+      themeMode: config.themeMode,
+      theme: buildTheme(config.accent, Brightness.light),
+      darkTheme: buildTheme(config.accent, Brightness.dark),
+      home: TaskListPage(controller: controller, config: config),
     );
   }
 }
