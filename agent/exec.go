@@ -39,7 +39,21 @@ type capOut struct {
 	omitted    int64
 }
 
+// execLimits は exec_command 系の引数の範囲と初期値。
+type execLimits struct {
+	tool                    string
+	defTimeout, maxTimeout  int
+	defMaxOut, minMax, maxM int  // minMax は max_output_bytes の下限（0 なら上限なしを許す）
+	zeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
+}
+
+var execCommandLimits = execLimits{"exec_command", defaultTimeoutSec, maxTimeoutSec, defaultMaxOutput, 0, maxMaxOutput, false}
+
 func parseExecArgs(raw json.RawMessage) (execArgs, error) {
+	return parseExecArgsWith(raw, execCommandLimits)
+}
+
+func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
 	var a struct {
 		Command    *string  `json:"command"`
 		Shell      *string  `json:"shell"`
@@ -47,9 +61,9 @@ func parseExecArgs(raw json.RawMessage) (execArgs, error) {
 		MaxOutput  *float64 `json:"max_output_bytes"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.Command == nil {
-		return execArgs{}, fmt.Errorf("exec_command には文字列の command が要る")
+		return execArgs{}, fmt.Errorf("%s には文字列の command が要る", lim.tool)
 	}
-	r := execArgs{command: *a.Command, shell: "cmd", timeoutSec: defaultTimeoutSec, maxOutput: defaultMaxOutput}
+	r := execArgs{command: *a.Command, shell: "cmd", timeoutSec: lim.defTimeout, maxOutput: lim.defMaxOut}
 	if strings.TrimSpace(r.command) == "" {
 		return r, fmt.Errorf("command が空")
 	}
@@ -64,15 +78,24 @@ func parseExecArgs(raw json.RawMessage) (execArgs, error) {
 	}
 	if a.TimeoutSec != nil {
 		t := *a.TimeoutSec
-		if t != float64(int(t)) || t < minTimeoutSec || t > maxTimeoutSec {
-			return r, fmt.Errorf("timeout_sec は %d〜%d の整数", minTimeoutSec, maxTimeoutSec)
+		if lim.zeroTimeout && t == 0 {
+			r.timeoutSec = 0 // 時間切れなし
+		} else if t != float64(int(t)) || t < minTimeoutSec || t > float64(lim.maxTimeout) {
+			if lim.zeroTimeout {
+				return r, fmt.Errorf("timeout_sec は 0（時間切れなし）か %d〜%d の整数", minTimeoutSec, lim.maxTimeout)
+			}
+			return r, fmt.Errorf("timeout_sec は %d〜%d の整数", minTimeoutSec, lim.maxTimeout)
+		} else {
+			r.timeoutSec = int(t)
 		}
-		r.timeoutSec = int(t)
 	}
 	if a.MaxOutput != nil {
 		m := *a.MaxOutput
-		if m != float64(int(m)) || m < 0 || m > maxMaxOutput {
-			return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", maxMaxOutput)
+		if m != float64(int(m)) || m < float64(lim.minMax) || m > float64(lim.maxM) {
+			if lim.minMax == 0 {
+				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.maxM)
+			}
+			return r, fmt.Errorf("max_output_bytes は %d〜%d の整数（0 の上限なしは受けない）", lim.minMax, lim.maxM)
 		}
 		r.maxOutput = int(m)
 	}
@@ -123,12 +146,18 @@ func decodeOutput(b []byte, cutStart, cutEnd bool, oem func([]byte) string) stri
 
 // decodeCap は先頭と末尾を別々に直し、省いたところに印を入れてつなぐ。
 func decodeCap(c capOut, oem func([]byte) string) string {
+	return decodeCapLive(c, false, oem)
+}
+
+// decodeCapLive は、まだ出力が増えている途中なら live を true にする。
+// 末尾の欠けた文字（次の読みで続きが来る）を落とし、文字化けさせない。
+func decodeCapLive(c capOut, live bool, oem func([]byte) string) string {
 	if c.omitted == 0 {
-		return decodeOutput(c.head, false, false, oem)
+		return decodeOutput(c.head, false, live, oem)
 	}
 	return decodeOutput(c.head, false, true, oem) +
 		fmt.Sprintf("\n...（間の %d バイトを省いた）...\n", c.omitted) +
-		decodeOutput(c.tail, true, false, oem)
+		decodeOutput(c.tail, true, live, oem)
 }
 
 func formatExecResult(r execResult, oem func([]byte) string) string {

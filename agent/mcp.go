@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -18,7 +19,21 @@ type inputSender interface {
 type server struct {
 	input inputSender
 	sleep func(time.Duration) // wait_ms の待ち。nil なら time.Sleep。テストでは差し替える
+
+	inputMu sync.Mutex // 画面の入力の鍵。usesScreenInput の tool は、これを取ってから動く
+	jobs    jobManager
 }
+
+// screenInputTools は、画面の入力を使う tool（鍵を取って 1 つずつ動く）。使うかどうかを決めるのはここ 1 か所。
+// ここにない tool は鍵を取らず、並列に動く。
+var screenInputTools = map[string]bool{
+	"click":        true,
+	"press_key":    true,
+	"focus_window": true,
+	"run_steps":    true,
+}
+
+func usesScreenInput(tool string) bool { return screenInputTools[tool] }
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -39,21 +54,48 @@ type response struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
+// serve は 1 行ずつ読む。tools/call は goroutine で並列に処理し（画面の入力を使うものは鍵で 1 つずつになる）、
+// それ以外は順に処理する。書き出しは 1 か所で直列にし、1 行が混ざらないようにする。
+// 入力が終わったら、動いている tools/call の返事を書き終えてから戻る。
 func (s *server) serve(r io.Reader, w io.Writer) error {
 	sc := newScanner(r)
 	enc := json.NewEncoder(w) // Encode は末尾に改行を付ける
+	var wmu sync.Mutex
+	var werr error
+	write := func(resp *response) {
+		if resp == nil {
+			return
+		}
+		wmu.Lock()
+		defer wmu.Unlock()
+		if err := enc.Encode(resp); err != nil && werr == nil {
+			werr = err
+		}
+	}
+	var wg sync.WaitGroup
 	for sc.Scan() {
-		line := sc.Bytes()
+		line := append([]byte(nil), sc.Bytes()...)
 		if len(trimSpace(line)) == 0 {
 			continue
 		}
-		resp := s.handle(line)
-		if resp == nil {
+		var m struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(line, &m) == nil && m.Method == "tools/call" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				write(s.handle(line))
+			}()
 			continue
 		}
-		if err := enc.Encode(resp); err != nil {
-			return err
-		}
+		write(s.handle(line))
+	}
+	wg.Wait()
+	wmu.Lock()
+	defer wmu.Unlock()
+	if werr != nil {
+		return werr
 	}
 	return sc.Err()
 }
@@ -189,6 +231,36 @@ func toolList() []interface{} {
 				"required": []string{"command"},
 			},
 		},
+		map[string]interface{}{
+			"name":        "start_job",
+			"description": "時間のかかる処理を待たずに起動し、すぐ job_id（1 から増える整数）を返す。あとで job_status で状態と出力を取り、stop_job で止める。kind は \"exec_command\" だけ（画面の入力を使う click・run_steps などや、知らない kind は、何も起動せずに断る）。args は exec_command と同じ command・shell・max_output_bytes・timeout_sec。ただし timeout_sec は 1〜3600（初期値 600。0 を明示すると時間切れなしで、stop_job で止めるか自分で終わるまで動く）、max_output_bytes は 1〜1048576（初期値 65536。0 の上限なしは受けない）。同時に動かせるのは 3 つまで（4 つ目は断る）。画面の入力を待たないので、run_steps が動いているあいだも起動できる。",
+			"inputSchema": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"kind": map[string]interface{}{"type": "string", "enum": []string{"exec_command"}, "description": "並列で動かす種類。今は exec_command だけ"},
+					"args": map[string]interface{}{"type": "object", "description": "kind ごとの引数。exec_command なら command（必須）・shell・max_output_bytes・timeout_sec"},
+				},
+				"required": []string{"kind", "args"},
+			},
+		},
+		map[string]interface{}{
+			"name":        "job_status",
+			"description": "start_job で起動した job の状態を返す。state は running・exited・timed_out・stopped。exit_code は終わった（exited）ときだけ。stdout・stderr は毎回、始めからの全部（動いているあいだはそこまで）。上限を超えたら exec_command と同じく先頭と末尾だけを返し、間の省いたバイト数と stdout_truncated・stderr_truncated を付ける。知らない job_id は isError。終わった job は新しいほうから 16 個まで覚える。",
+			"inputSchema": map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{"job_id": map[string]interface{}{"type": "integer", "description": "start_job が返した番号"}},
+				"required":   []string{"job_id"},
+			},
+		},
+		map[string]interface{}{
+			"name":        "stop_job",
+			"description": "動いている job を、子プロセスの木ごと止め、state を stopped にする。すでに終わっていればその旨を返す（isError にしない）。知らない job_id は isError。",
+			"inputSchema": map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{"job_id": map[string]interface{}{"type": "integer", "description": "start_job が返した番号"}},
+				"required":   []string{"job_id"},
+			},
+		},
 	}
 }
 
@@ -200,6 +272,10 @@ func toolResult(text string, isError bool) map[string]interface{} {
 }
 
 func (s *server) callTool(name string, args json.RawMessage) map[string]interface{} {
+	if usesScreenInput(name) {
+		s.inputMu.Lock()
+		defer s.inputMu.Unlock()
+	}
 	switch name {
 	case "click":
 		var a struct {
@@ -245,6 +321,12 @@ func (s *server) callTool(name string, args json.RawMessage) map[string]interfac
 		return s.runSteps(args)
 	case "exec_command":
 		return s.execCommand(args)
+	case "start_job":
+		return s.startJob(args)
+	case "job_status":
+		return s.jobStatus(args)
+	case "stop_job":
+		return s.stopJob(args)
 	}
 	return toolResult("知らない tool："+name, true)
 }
