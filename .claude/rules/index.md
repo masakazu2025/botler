@@ -4,7 +4,7 @@
 
 - `bml.md`：仮説・実験・作業の分け方と、Build–Measure–Learn の分担
 - `git.md`：git と GitHub
-- `go110.md`：Agent を Go 1.10 で書く。人の指示なしに tool を足さない（禁則）
+- `go110.md`：レガシー向けの Agent を Go 1.10 で書く。人の指示なしに tool を足さない（禁則）
 - `publish.md`：公開してよい内容
 - `rules.md`：決まりの置き方と育て方
 - `server.md`：Server を Python（Flask）で書く
