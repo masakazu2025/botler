@@ -1,6 +1,6 @@
 ---
 name: build
-description: 仮説の Build を agent に渡すときと、agent が結果を返すときの型。言語によらない
+description: Build（作業）を agent に渡すときと、agent が結果を返すときの型。言語によらない
 ---
 
 # Build の渡し方と返し方
@@ -8,8 +8,8 @@ description: 仮説の Build を agent に渡すときと、agent が結果を�
 ## 渡すもの（呼ぶ側が書く）
 
 ```markdown
-## 仮説
-<何が分かれば次に進めるか>
+## 何のためか
+<仮説の issue の番号と、どの実験に要るか。仮説に属さないなら、その理由>
 
 ## 作るもの
 <何を作る・直すか>
