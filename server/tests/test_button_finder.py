@@ -119,6 +119,9 @@ def test_gdi_render_finds_itself():
     f = ButtonFinder(gdi_render, ["Meiryo UI", "MS Gothic"], range(12, 17), 0.62)
     screen = make_screen({(60, 70): "編集"}, "Meiryo UI", 14, render=gdi_render)
     d = f.decide_font(screen, ["編集"])
-    assert d.font is not None and d.font.size == 14
+    assert d.font is not None
+    # 環境によっては、近い大きさが同じ絵になる（フォントが無く代わりで描かれるときなど）
+    dt = gdi_render("編集", d.font.family, d.font.size)
+    assert d.font.size == 14 or (dt is not None and np.array_equal(dt, t))
     assert d.match is not None and d.match.found
     assert abs(d.match.x - (60 + t.shape[1] // 2)) <= 1
