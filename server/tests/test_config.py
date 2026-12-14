@@ -45,3 +45,34 @@ def test_missing(key):
 def test_bad(key, value):
     with pytest.raises(ConfigError, match=key):
         parse_config({**GOOD, key: value})
+
+
+def test_click_button_defaults():
+    cb = parse_config(GOOD).click_button
+    assert cb.fonts[0] == "Yu Gothic UI" and len(cb.fonts) == 7
+    assert (cb.size_min, cb.size_max, cb.timeout_ms) == (9, 24, 10000)
+    assert 0 < cb.threshold <= 1
+
+
+def test_click_button_override():
+    click_button = {"fonts": ["A"], "size_max": 30, "threshold": 0.7}
+    cb = parse_config({**GOOD, "click_button": click_button}).click_button
+    assert cb.fonts == ("A",) and cb.size_max == 30 and cb.threshold == 0.7
+    assert cb.size_min == 9
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        {"fonts": []},
+        {"fonts": [1]},
+        {"size_min": 20, "size_max": 10},
+        {"threshold": 0},
+        {"retry_interval_ms": -1},
+        {"timeout_ms": "10"},
+    ],
+)
+def test_click_button_bad(bad):
+    with pytest.raises(ConfigError, match="click_button"):
+        parse_config({**GOOD, "click_button": bad})
