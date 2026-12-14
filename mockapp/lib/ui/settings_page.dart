@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/category.dart';
 import '../settings/app_config.dart';
+import '../settings/footer.dart';
 import '../settings/registry_reader.dart';
 import 'app_theme.dart';
+import 'footer_bar.dart';
 
 /// 何をどこから読んだかを見せる画面。
 class SettingsPage extends StatelessWidget {
@@ -13,70 +15,144 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('設定を見る')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: Semantics(
-            label: '設定の内容',
-            container: true,
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Text(
-                  '設定は起動時に読み込みます。変えたあとは再起動すると反映されます。',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 16),
-                _section(context, 'レジストリ（見た目）', [
-                  _path('キー', 'HKCU\\${RegistryReader.keyPath}'),
-                  for (final e in config.registryEntries) _entry(context, e),
-                ]),
-                _section(context, 'settings.ini（動き）', [
-                  _path(
-                    'パス',
-                    config.iniPath,
-                    note: config.iniExisted ? null : '起動時に既定の内容で作成',
-                  ),
-                  for (final e in config.iniEntries) _entry(context, e),
-                ]),
-                _section(context, 'categories.csv（カテゴリ）', [
-                  _path(
-                    'パス',
-                    config.csvPath,
-                    note: config.csvExisted ? null : '起動時に既定の内容で作成',
-                  ),
-                  if (config.categories.isEmpty)
-                    _plain(context, '読めたカテゴリ', 'なし'),
-                  for (final c in config.categories) _category(context, c),
-                ]),
-                _section(context, 'データベース', [_path('パス', config.dbPath)]),
-                _section(context, '不正な値・問題', [
-                  if (config.problems.isEmpty)
-                    _plain(context, '', 'なし')
-                  else
-                    for (final p in config.problems)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.warning_amber_rounded,
-                              size: 16,
-                              color: scheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(p)),
-                          ],
-                        ),
+    final bindings = config.footer.of(FooterScreen.settings);
+    final actions = <String, VoidCallback>{
+      '戻る': () => Navigator.of(context).maybePop(),
+    };
+    return FooterKeys(
+      bindings: bindings,
+      actions: actions,
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('設定を見る'),
+            automaticallyImplyLeading: false,
+          ),
+          bottomNavigationBar: FooterBar(bindings: bindings, actions: actions),
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Semantics(
+                label: '設定の内容',
+                container: true,
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    Text(
+                      '設定は起動時に読み込みます。変えたあとは再起動すると反映されます。',
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 16),
+                    _section(context, 'レジストリ（見た目）', [
+                      _path('キー', 'HKCU\\${RegistryReader.keyPath}'),
+                      for (final e in config.registryEntries)
+                        _entry(context, e),
+                    ]),
+                    _section(context, 'settings.ini（動き）', [
+                      _path(
+                        'パス',
+                        config.iniPath,
+                        note: config.iniExisted ? null : '起動時に既定の内容で作成',
                       ),
-                ]),
-              ],
+                      for (final e in config.iniEntries) _entry(context, e),
+                    ]),
+                    _section(context, 'ウィンドウ（settings.ini の [window]）', [
+                      _plain(
+                        context,
+                        '位置',
+                        'x=${config.windowX}, y=${config.windowY}'
+                            '${config.startMaximized ? '（最大化で起動）' : ''}',
+                      ),
+                      _plain(
+                        context,
+                        '大きさ（ウィンドウ全体）',
+                        '${config.windowWidth} × ${config.windowHeight}',
+                      ),
+                    ]),
+                    _section(context, 'categories.csv（カテゴリ）', [
+                      _path(
+                        'パス',
+                        config.csvPath,
+                        note: config.csvExisted ? null : '起動時に既定の内容で作成',
+                      ),
+                      if (config.categories.isEmpty)
+                        _plain(context, '読めたカテゴリ', 'なし'),
+                      for (final c in config.categories) _category(context, c),
+                    ]),
+                    _section(context, 'footer.csv（フッターのボタン）', [
+                      _path(
+                        'パス',
+                        config.footerPath,
+                        note: config.footerExisted ? null : '起動時に既定の内容で作成',
+                      ),
+                      for (final s in FooterScreen.values)
+                        _footerScreen(context, s),
+                    ]),
+                    _section(context, 'データベース', [_path('パス', config.dbPath)]),
+                    _section(context, '不正な値・問題', [
+                      if (config.problems.isEmpty)
+                        _plain(context, '', 'なし')
+                      else
+                        for (final p in config.problems)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 16,
+                                  color: scheme.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(p)),
+                              ],
+                            ),
+                          ),
+                    ]),
+                  ],
+                ),
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _footerScreen(BuildContext context, FooterScreen s) {
+    final list = config.footer.of(s);
+    final isDefault = config.footer.usedDefault[s] ?? false;
+    final text = list.map(
+      (b) => '${b.row}段目 スロット${b.slot}：${b.keyLabel} ${b.button}',
+    );
+    return Semantics(
+      label: 'フッター ${s.csvName}',
+      container: true,
+      child: _row(
+        context,
+        '${s.csvName}（${s.label}）',
+        SelectableText(text.join('\n'), style: monoStyle),
+        trailing: _badge(context, isDefault ? '既定値を使用' : 'csvから読込', isDefault),
+      ),
+    );
+  }
+
+  Widget _badge(BuildContext context, String text, bool isDefault) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: isDefault ? scheme.outline : scheme.primary),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          color: isDefault ? scheme.onSurfaceVariant : scheme.primary,
         ),
       ),
     );

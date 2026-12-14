@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/category.dart';
 import 'categories.dart';
+import 'footer.dart';
 import 'ini_parser.dart';
 import 'registry_reader.dart';
 
@@ -25,8 +26,18 @@ default_status=open  ; all / open / done
 path=                ; 空なら tasks.db（このフォルダー）
 
 [window]
-maximized=true       ; false なら通常の大きさで起動する（true / false）
+x=0                  ; ウィンドウ全体の左上の位置（ピクセル）
+y=0
+width=1280           ; ウィンドウ全体の大きさ（ピクセル、200 以上）
+height=800
+maximized=false      ; true なら最大化して起動する（true / false）
 ''';
+
+const defaultWindowX = 0;
+const defaultWindowY = 0;
+const defaultWindowWidth = 1280;
+const defaultWindowHeight = 800;
+const minWindowSize = 200;
 
 /// 設定 1 項目を、どこから読んだかと一緒に持つ（設定画面に出す）。
 class SettingEntry {
@@ -49,15 +60,22 @@ class AppConfig {
     required this.ascending,
     required this.defaultStatus,
     required this.dbPath,
-    this.startMaximized = true,
+    this.startMaximized = false,
+    this.windowX = defaultWindowX,
+    this.windowY = defaultWindowY,
+    this.windowWidth = defaultWindowWidth,
+    this.windowHeight = defaultWindowHeight,
     required this.iniPath,
     required this.csvPath,
+    required this.footerPath,
+    required this.footer,
     required this.categories,
     required this.registryEntries,
     required this.iniEntries,
     required this.problems,
     this.iniExisted = true,
     this.csvExisted = true,
+    this.footerExisted = true,
   });
 
   final String baseDir;
@@ -69,14 +87,21 @@ class AppConfig {
   final StatusFilter defaultStatus;
   final String dbPath;
   final bool startMaximized;
+  final int windowX;
+  final int windowY;
+  final int windowWidth;
+  final int windowHeight;
   final String iniPath;
   final String csvPath;
+  final String footerPath;
+  final FooterConfig footer;
   final List<Category> categories;
   final List<SettingEntry> registryEntries;
   final List<SettingEntry> iniEntries;
   final List<String> problems;
   final bool iniExisted;
   final bool csvExisted;
+  final bool footerExisted;
 
   /// DB を開けなかったときなどに画面へ出す問題を足す。
   AppConfig withProblem(String message) => AppConfig(
@@ -89,14 +114,21 @@ class AppConfig {
     defaultStatus: defaultStatus,
     dbPath: dbPath,
     startMaximized: startMaximized,
+    windowX: windowX,
+    windowY: windowY,
+    windowWidth: windowWidth,
+    windowHeight: windowHeight,
     iniPath: iniPath,
     csvPath: csvPath,
+    footerPath: footerPath,
+    footer: footer,
     categories: categories,
     registryEntries: registryEntries,
     iniEntries: iniEntries,
     problems: [...problems, message],
     iniExisted: iniExisted,
     csvExisted: csvExisted,
+    footerExisted: footerExisted,
   );
 }
 
@@ -125,6 +157,7 @@ AppConfig loadConfig({
   final problems = <String>[];
   final iniPath = p.join(dir, 'settings.ini');
   final csvPath = p.join(dir, 'categories.csv');
+  final footerPath = p.join(dir, 'footer.csv');
 
   // ---- レジストリ ----
   final regEntries = <SettingEntry>[];
@@ -191,11 +224,15 @@ AppConfig loadConfig({
   // ---- ファイルの用意 ----
   var iniExisted = File(iniPath).existsSync();
   var csvExisted = File(csvPath).existsSync();
+  var footerExisted = File(footerPath).existsSync();
   if (createDefaults) {
     try {
       Directory(dir).createSync(recursive: true);
       if (!iniExisted) File(iniPath).writeAsStringSync(defaultSettingsIni);
       if (!csvExisted) File(csvPath).writeAsStringSync(defaultCategoriesCsv);
+      if (!footerExisted) {
+        File(footerPath).writeAsStringSync(defaultFooterCsv);
+      }
     } catch (e) {
       problems.add('既定のファイルを作れませんでした：$e');
     }
@@ -276,9 +313,42 @@ AppConfig loadConfig({
     'window',
     'maximized',
     {'true': true, 'false': false},
-    true,
-    'true',
+    false,
+    'false',
     (_) {},
+  );
+
+  int pickInt(String key, int def, bool Function(int) ok, String rule) {
+    final raw = ini['window']?[key];
+    final name = '[window] $key';
+    if (raw == null || raw.isEmpty) {
+      iniEntries.add(SettingEntry(name, '$def', '既定値'));
+      return def;
+    }
+    final v = RegExp(r'^-?\d+$').hasMatch(raw) ? int.tryParse(raw) : null;
+    if (v == null || !ok(v)) {
+      final msg = 'settings.ini $name「$raw」は$ruleではないので $def にしました';
+      problems.add(msg);
+      iniEntries.add(SettingEntry(name, '$def', '既定値', problem: msg));
+      return def;
+    }
+    iniEntries.add(SettingEntry(name, raw, 'ini'));
+    return v;
+  }
+
+  final windowX = pickInt('x', defaultWindowX, (_) => true, '整数');
+  final windowY = pickInt('y', defaultWindowY, (_) => true, '整数');
+  final windowWidth = pickInt(
+    'width',
+    defaultWindowWidth,
+    (v) => v >= minWindowSize,
+    '$minWindowSize 以上の整数',
+  );
+  final windowHeight = pickInt(
+    'height',
+    defaultWindowHeight,
+    (v) => v >= minWindowSize,
+    '$minWindowSize 以上の整数',
   );
 
   final dbRaw = ini['database']?['path'];
@@ -304,6 +374,21 @@ AppConfig loadConfig({
     problems.add('categories.csv がありません（カテゴリなしで動きます）');
   }
 
+  // ---- footer.csv ----
+  var footer = FooterConfig.defaults();
+  final footerFile = File(footerPath);
+  if (footerFile.existsSync()) {
+    try {
+      final r = parseFooter(_readText(footerFile));
+      footer = r.config;
+      problems.addAll(r.problems);
+    } catch (e) {
+      problems.add('footer.csv を読めませんでした（既定の内容を使います）：$e');
+    }
+  } else {
+    problems.add('footer.csv がありません（既定の内容を使います）');
+  }
+
   return AppConfig(
     baseDir: dir,
     themeMode: themeMode,
@@ -314,13 +399,20 @@ AppConfig loadConfig({
     defaultStatus: status,
     dbPath: dbPath,
     startMaximized: startMaximized,
+    windowX: windowX,
+    windowY: windowY,
+    windowWidth: windowWidth,
+    windowHeight: windowHeight,
     iniPath: iniPath,
     csvPath: csvPath,
+    footerPath: footerPath,
+    footer: footer,
     categories: categories,
     registryEntries: regEntries,
     iniEntries: iniEntries,
     problems: problems,
     iniExisted: iniExisted,
     csvExisted: csvExisted,
+    footerExisted: footerExisted,
   );
 }
