@@ -29,7 +29,12 @@ class SettingsPage extends StatelessWidget {
             title: const Text('設定を見る'),
             automaticallyImplyLeading: false,
           ),
-          bottomNavigationBar: FooterBar(bindings: bindings, actions: actions),
+          bottomNavigationBar: FooterBar(
+            bindings: bindings,
+            actions: actions,
+            fontFamily: config.fontFamily,
+            fontSize: config.fontSize,
+          ),
           body: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
@@ -70,6 +75,10 @@ class SettingsPage extends StatelessWidget {
                         '大きさ（ウィンドウ全体）',
                         '${config.windowWidth} × ${config.windowHeight}',
                       ),
+                    ]),
+                    _section(context, 'フォント（settings.ini の [font]）', [
+                      _plain(context, '書体', config.fontFamily),
+                      _plain(context, '大きさ（フッター）', '${config.fontSize}'),
                     ]),
                     _section(context, 'categories.csv（カテゴリ）', [
                       _path(

@@ -116,7 +116,12 @@ class _TaskListPageState extends State<TaskListPage> {
         },
         child: Scaffold(
           appBar: AppBar(title: const Text('タスク')),
-          bottomNavigationBar: FooterBar(bindings: bindings, actions: actions),
+          bottomNavigationBar: FooterBar(
+            bindings: bindings,
+            actions: actions,
+            fontFamily: widget.config.fontFamily,
+            fontSize: widget.config.fontSize,
+          ),
           body: ListenableBuilder(
             listenable: c,
             builder: (context, _) {

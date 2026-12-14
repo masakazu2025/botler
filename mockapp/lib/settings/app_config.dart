@@ -31,6 +31,10 @@ y=0
 width=1280           ; ウィンドウ全体の大きさ（ピクセル、200 以上）
 height=800
 maximized=false      ; true なら最大化して起動する（true / false）
+
+[font]
+family=Yu Gothic UI  ; 画面全体とフッターの書体（空なら Yu Gothic UI）
+size=13              ; フッターの文字の大きさ（8〜32 の整数）
 ''';
 
 const defaultWindowX = 0;
@@ -38,6 +42,11 @@ const defaultWindowY = 0;
 const defaultWindowWidth = 1280;
 const defaultWindowHeight = 800;
 const minWindowSize = 200;
+
+const defaultFontFamily = 'Yu Gothic UI';
+const defaultFontSize = 13;
+const minFontSize = 8;
+const maxFontSize = 32;
 
 /// 設定 1 項目を、どこから読んだかと一緒に持つ（設定画面に出す）。
 class SettingEntry {
@@ -65,6 +74,8 @@ class AppConfig {
     this.windowY = defaultWindowY,
     this.windowWidth = defaultWindowWidth,
     this.windowHeight = defaultWindowHeight,
+    this.fontFamily = defaultFontFamily,
+    this.fontSize = defaultFontSize,
     required this.iniPath,
     required this.csvPath,
     required this.footerPath,
@@ -91,6 +102,8 @@ class AppConfig {
   final int windowY;
   final int windowWidth;
   final int windowHeight;
+  final String fontFamily;
+  final int fontSize;
   final String iniPath;
   final String csvPath;
   final String footerPath;
@@ -118,6 +131,8 @@ class AppConfig {
     windowY: windowY,
     windowWidth: windowWidth,
     windowHeight: windowHeight,
+    fontFamily: fontFamily,
+    fontSize: fontSize,
     iniPath: iniPath,
     csvPath: csvPath,
     footerPath: footerPath,
@@ -318,9 +333,15 @@ AppConfig loadConfig({
     (_) {},
   );
 
-  int pickInt(String key, int def, bool Function(int) ok, String rule) {
-    final raw = ini['window']?[key];
-    final name = '[window] $key';
+  int pickInt(
+    String section,
+    String key,
+    int def,
+    bool Function(int) ok,
+    String rule,
+  ) {
+    final raw = ini[section]?[key];
+    final name = '[$section] $key';
     if (raw == null || raw.isEmpty) {
       iniEntries.add(SettingEntry(name, '$def', '既定値'));
       return def;
@@ -336,19 +357,37 @@ AppConfig loadConfig({
     return v;
   }
 
-  final windowX = pickInt('x', defaultWindowX, (_) => true, '整数');
-  final windowY = pickInt('y', defaultWindowY, (_) => true, '整数');
+  final windowX = pickInt('window', 'x', defaultWindowX, (_) => true, '整数');
+  final windowY = pickInt('window', 'y', defaultWindowY, (_) => true, '整数');
   final windowWidth = pickInt(
+    'window',
     'width',
     defaultWindowWidth,
     (v) => v >= minWindowSize,
     '$minWindowSize 以上の整数',
   );
   final windowHeight = pickInt(
+    'window',
     'height',
     defaultWindowHeight,
     (v) => v >= minWindowSize,
     '$minWindowSize 以上の整数',
+  );
+
+  var fontFamily = defaultFontFamily;
+  final familyRaw = ini['font']?['family'];
+  if (familyRaw == null || familyRaw.isEmpty) {
+    iniEntries.add(SettingEntry('[font] family', defaultFontFamily, '既定値'));
+  } else {
+    fontFamily = familyRaw;
+    iniEntries.add(SettingEntry('[font] family', familyRaw, 'ini'));
+  }
+  final fontSize = pickInt(
+    'font',
+    'size',
+    defaultFontSize,
+    (v) => v >= minFontSize && v <= maxFontSize,
+    '$minFontSize〜$maxFontSize の整数',
   );
 
   final dbRaw = ini['database']?['path'];
@@ -403,6 +442,8 @@ AppConfig loadConfig({
     windowY: windowY,
     windowWidth: windowWidth,
     windowHeight: windowHeight,
+    fontFamily: fontFamily,
+    fontSize: fontSize,
     iniPath: iniPath,
     csvPath: csvPath,
     footerPath: footerPath,
