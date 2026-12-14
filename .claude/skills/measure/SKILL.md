@@ -1,6 +1,6 @@
 ---
 name: measure
-description: 仮説の Measure を agent に渡すときと、agent が結果を返すときの型
+description: 実験の Measure を agent に渡すときと、agent が結果を返すときの型
 ---
 
 # Measure の渡し方と返し方
@@ -9,9 +9,13 @@ description: 仮説の Measure を agent に渡すときと、agent が結果を
 
 ```markdown
 ## 仮説
-<何が分かれば次に進めるか>
+<仮説の issue の番号と、仮説の文>
+
+## 実験
+<何をして確かめるか>
 
 ## 測り方
+- 測るもの：<>
 - 当たり：<何がどうなれば>
 - 外れ：<何がどうなれば>
 

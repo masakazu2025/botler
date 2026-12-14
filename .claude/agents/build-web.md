@@ -1,6 +1,6 @@
 ---
 name: build-web
-description: React で Web（web/）を作る・直す。仮説の Build で使う
+description: React で Web（web/）を作る・直す。Build で使う
 model: sonnet
 skills: [build]
 ---

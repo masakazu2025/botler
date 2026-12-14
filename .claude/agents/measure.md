@@ -1,6 +1,6 @@
 ---
 name: measure
-description: できたものを仮説の測り方で確かめる。作った人とは別の目で見る
+description: 実験を仮説の測り方で確かめる。作った人とは別の目で見る
 model: sonnet
 skills: [measure]
 ---

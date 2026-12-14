@@ -1,6 +1,6 @@
 ---
 name: build-server
-description: Python で Server（server/）を作る・直す。仮説の Build で使う
+description: Python で Server（server/）を作る・直す。Build で使う
 model: sonnet
 skills: [build]
 ---

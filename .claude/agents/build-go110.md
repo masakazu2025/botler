@@ -1,6 +1,6 @@
 ---
 name: build-go110
-description: Go 1.10 で Agent（agent/）を作る・直す。仮説の Build で使う
+description: Go 1.10 で Agent（agent/）を作る・直す。Build で使う
 model: sonnet
 skills: [build]
 ---
