@@ -1,6 +1,6 @@
 import pytest
 
-from tests.conftest import TOKEN, wait_until
+from tests.conftest import AGENT_URL, TID, TOKEN, wait_until
 
 STEPS = [
     {"tool": "focus_window", "arguments": {"title": "app"}},
@@ -15,7 +15,7 @@ def done(client, run_id):
 
 
 def test_run_sends_in_order(client, agent):
-    r = client.post("/api/runs", json={"steps": STEPS})
+    r = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS})
     assert r.status_code == 202
     run_id = r.get_json()["run_id"]
     assert wait_until(lambda: done(client, run_id))
@@ -33,20 +33,20 @@ def test_run_sends_in_order(client, agent):
     ]
 
 
-def test_wait_sleeps_on_server(make_service, agent):
+def test_wait_sleeps_on_server(make_service, agent, terminals):
     slept = []
     svc = make_service(sleep=slept.append)
     from botler_server.api import create_app
 
-    c = create_app(svc, TOKEN).test_client()
-    rid = c.post("/api/runs", json={"steps": [STEPS[2]]}).get_json()["run_id"]
+    c = create_app(svc, terminals).test_client()
+    rid = c.post("/api/runs", json={"terminal_id": TID, "steps": [STEPS[2]]}).get_json()["run_id"]
     assert wait_until(lambda: done(c, rid))
     assert slept == [0.3]
 
 
 def test_failure_stops_and_skips(client, agent):
     agent.error_result_tools.add("click")
-    rid = client.post("/api/runs", json={"steps": STEPS}).get_json()["run_id"]
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS}).get_json()["run_id"]
     assert wait_until(lambda: done(client, rid))
     body = client.get(f"/api/runs/{rid}").get_json()
     assert body["state"] == "failed"
@@ -57,7 +57,7 @@ def test_failure_stops_and_skips(client, agent):
 
 def test_send_failure(client, agent):
     agent.fail_on["focus_window"] = "Agent につながらない"
-    rid = client.post("/api/runs", json={"steps": STEPS}).get_json()["run_id"]
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS}).get_json()["run_id"]
     assert wait_until(lambda: done(client, rid))
     body = client.get(f"/api/runs/{rid}").get_json()
     assert body["state"] == "failed"
@@ -65,12 +65,12 @@ def test_send_failure(client, agent):
     assert [s["state"] for s in body["steps"][1:]] == ["skipped"] * 3
 
 
-def test_timeout(make_service, agent):
+def test_timeout(make_service, agent, terminals):
     from botler_server.api import create_app
 
     agent.silent_tools.add("click")
-    c = create_app(make_service(step_timeout_s=0.2), TOKEN).test_client()
-    rid = c.post("/api/runs", json={"steps": STEPS}).get_json()["run_id"]
+    c = create_app(make_service(step_timeout_s=0.2), terminals).test_client()
+    rid = c.post("/api/runs", json={"terminal_id": TID, "steps": STEPS}).get_json()["run_id"]
     assert wait_until(lambda: done(c, rid))
     body = c.get(f"/api/runs/{rid}").get_json()
     assert body["state"] == "failed"
@@ -101,6 +101,8 @@ def test_timeout(make_service, agent):
     ],
 )
 def test_bad_request(client, agent, body):
+    if isinstance(body, dict):
+        body = {"terminal_id": TID, **body}
     r = (
         client.post("/api/runs", json=body)
         if body is not None
@@ -119,9 +121,64 @@ def test_unknown_run(client):
 
 
 def test_results_auth(client):
-    for headers in ({}, {"Authorization": "Bearer wrong"}):
+    for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": TOKEN}):
         r = client.post("/results", headers=headers, data={"result": "{}"})
         assert r.status_code == 401
+
+
+def test_run_requires_terminal_id(client, agent):
+    for body in (
+        {"steps": STEPS},
+        {"terminal_id": "", "steps": STEPS},
+        {"terminal_id": 1, "steps": STEPS},
+    ):
+        r = client.post("/api/runs", json=body)
+        assert r.status_code == 400
+    assert agent.sent == []
+
+
+def test_run_with_unknown_terminal(client, agent):
+    r = client.post("/api/runs", json={"terminal_id": "t-nope", "steps": STEPS})
+    assert r.status_code == 404
+    assert r.get_json()["error"]["code"] == "not_found"
+    assert agent.sent == []
+
+
+def test_run_sends_to_the_terminal_given(client, agent):
+    other = "ffffffffffff-other-token"
+    t2 = client.post(
+        "/api/terminals",
+        json={"name": "term-b", "agent_url": "http://agent-b:9000/", "token": other},
+    ).get_json()["terminal_id"]
+    ra = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS[:2]}).get_json()
+    assert wait_until(lambda: done(client, ra["run_id"]))
+    rb = client.post("/api/runs", json={"terminal_id": t2, "steps": STEPS[:2]}).get_json()
+    assert wait_until(lambda: done(client, rb["run_id"]))
+    assert agent.sent_to[:2] == [(AGENT_URL, TOKEN)] * 2
+    assert agent.sent_to[2:] == [("http://agent-b:9000", other)] * 2
+    body = client.get(f"/api/runs/{rb['run_id']}").get_json()
+    assert body["terminal_id"] == t2 and body["state"] == "succeeded"
+
+
+def test_results_need_the_token_of_the_runs_terminal(client, agent, terminals):
+    from botler_server.models import CreateTerminalRequest
+
+    other = "ffffffffffff-other-token"
+    terminals.create(CreateTerminalRequest("term-b", "http://agent-b:9000", other))
+    agent.silent_tools.add("click")  # 結果は自分で送る
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS[1:2]}).get_json()[
+        "run_id"
+    ]
+    assert wait_until(lambda: len(agent.sent) == 1)
+    form = {"result": f'{{"id": "{rid}-01", "tool": "click", "is_error": false, "text": "x"}}'}
+    # 別の端末の token では受けない（run は進まない）
+    r = client.post("/results", headers={"Authorization": f"Bearer {other}"}, data=form)
+    assert r.status_code == 401
+    assert client.get(f"/api/runs/{rid}").get_json()["state"] == "running"
+    # run の端末の token なら受ける
+    r = client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data=form)
+    assert r.status_code == 200 and r.get_json()["state"] == "accepted"
+    assert wait_until(lambda: done(client, rid))
 
 
 def test_results_unknown_id_is_2xx(client):

@@ -21,6 +21,7 @@ class StepSpec:
 
 @dataclass(frozen=True)
 class CreateRunRequest:
+    terminal_id: str
     steps: list[StepSpec]
 
 
@@ -43,6 +44,7 @@ class StepView:
 class RunView:
     run_id: str
     state: str
+    terminal_id: str
     steps: list[StepView] = field(default_factory=list)
 
 
@@ -73,4 +75,46 @@ class StepRecord:
 class RunRecord:
     run_id: str
     state: str
+    terminal_id: str
     steps: list[StepRecord]
+
+
+# 端末（業務アプリが動き、Agent が入っている機械）
+@dataclass(frozen=True)
+class Terminal:
+    """service・repository が持つ端末。token を含むので、そのまま api の外へ返さない。"""
+
+    terminal_id: str
+    name: str
+    agent_url: str
+    token: str
+
+
+@dataclass(frozen=True)
+class CreateTerminalRequest:
+    name: str
+    agent_url: str
+    token: str
+
+
+@dataclass(frozen=True)
+class UpdateTerminalRequest:
+    """渡した項目だけ変える（None は変えない）。"""
+
+    name: str | None = None
+    agent_url: str | None = None
+    token: str | None = None
+
+
+@dataclass(frozen=True)
+class TerminalView:
+    """返す端末。token は返さない。"""
+
+    terminal_id: str
+    name: str
+    agent_url: str
+
+
+@dataclass(frozen=True)
+class TerminalListResponse:
+    terminals: list[TerminalView]

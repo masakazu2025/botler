@@ -10,6 +10,8 @@ from .config import ConfigError, load_config
 from .gdi_text import gdi_render
 from .repository import InMemoryRunRepository
 from .service import RunService
+from .terminal_repository import SqlTerminalRepository, create_sqlite_engine
+from .terminal_service import TerminalService
 
 
 def main(argv: list[str]) -> int:
@@ -23,9 +25,11 @@ def main(argv: list[str]) -> int:
         return 2
     logging.basicConfig(level=logging.INFO, format="botler server: %(message)s")
     cb = cfg.click_button
+    terminals = TerminalService(SqlTerminalRepository(create_sqlite_engine(cfg.db_path)))
     service = RunService(
         InMemoryRunRepository(),
-        HttpAgentClient(cfg.agent_url, cfg.token),
+        terminals,
+        lambda t: HttpAgentClient(t.agent_url, t.token),
         cfg.step_timeout_s,
         finder=ButtonFinder(
             gdi_render,
@@ -35,6 +39,6 @@ def main(argv: list[str]) -> int:
         ),
         click_button=cb,
     )
-    app = create_app(service, cfg.token)
+    app = create_app(service, terminals)
     app.run(host=cfg.host, port=cfg.port, threaded=True, use_reloader=False)
     return 0

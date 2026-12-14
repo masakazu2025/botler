@@ -17,5 +17,17 @@ class NotFoundError(ServiceError):
     code = "not_found"
 
 
+class ConflictError(ServiceError):
+    code = "conflict"
+
+
+class UnauthorizedError(ServiceError):
+    code = "unauthorized"
+
+
+class DuplicateNameError(Exception):
+    """repository が、端末の name の重なりを知らせる。service が ConflictError に直す。"""
+
+
 class AgentError(Exception):
     """Agent を呼べなかった・断られた。"""

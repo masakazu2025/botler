@@ -6,7 +6,7 @@ import pytest
 from botler_server.api import create_app
 from botler_server.button_finder import ButtonFinder
 from botler_server.config import ClickButtonConfig
-from tests.conftest import TOKEN, wait_until
+from tests.conftest import TID, wait_until
 from tests.test_button_finder import FAMILIES, SIZES, center, fake_render, make_screen
 
 
@@ -45,14 +45,14 @@ def cfg():
 
 
 @pytest.fixture
-def client(make_service, clock, cfg):
+def client(make_service, clock, cfg, terminals):
     finder = ButtonFinder(fake_render, cfg.fonts, SIZES, cfg.threshold)
     svc = make_service(sleep=clock.sleep, clock=clock, finder=finder, click_button=cfg)
-    return create_app(svc, TOKEN).test_client()
+    return create_app(svc, terminals).test_client()
 
 
 def run(client, steps):
-    rid = client.post("/api/runs", json={"steps": steps}).get_json()["run_id"]
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": steps}).get_json()["run_id"]
     assert wait_until(lambda: client.get(f"/api/runs/{rid}").get_json()["state"] != "running")
     return client.get(f"/api/runs/{rid}").get_json()
 
@@ -177,9 +177,9 @@ def test_click_failure_fails_step(client, agent):
     assert "clicked" in body["steps"][0]["text"]
 
 
-def test_not_available_without_finder(make_service):
+def test_not_available_without_finder(make_service, terminals):
     svc = make_service()
-    c = create_app(svc, TOKEN).test_client()
+    c = create_app(svc, terminals).test_client()
     body = run(c, [cb("AB")])
     assert body["state"] == "failed"
 
@@ -202,7 +202,10 @@ def test_not_available_without_finder(make_service):
     ],
 )
 def test_invalid_arguments(client, args):
-    r = client.post("/api/runs", json={"steps": [{"tool": "click_button", "arguments": args}]})
+    r = client.post(
+        "/api/runs",
+        json={"terminal_id": TID, "steps": [{"tool": "click_button", "arguments": args}]},
+    )
     assert r.status_code == 400
     assert "click_button" in r.get_json()["error"]["message"]
 

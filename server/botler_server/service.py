@@ -1,5 +1,6 @@
 """シナリオ（STEP の並び）を流す処理のすべて。flask を import しない。"""
 
+import hmac
 import logging
 import random
 import threading
@@ -9,9 +10,9 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from .button_finder import ButtonFinder
-from .click_button import ButtonClicker, FontMemo
+from .click_button import ButtonClicker, CallAgent, FontMemo
 from .config import ClickButtonConfig
-from .errors import AgentError, NotFoundError
+from .errors import AgentError, NotFoundError, UnauthorizedError
 from .models import (
     TOOL_CLICK_BUTTON,
     TOOL_WAIT,
@@ -22,14 +23,20 @@ from .models import (
     RunView,
     StepRecord,
     StepView,
+    Terminal,
 )
 from .repository import InMemoryRunRepository
+from .terminal_service import TerminalService
 
 log = logging.getLogger("botler_server")
 
 
 class AgentGateway(Protocol):
     def send(self, command_id: str, tool: str, arguments: dict[str, Any]) -> None: ...
+
+
+# 端末を受けて、その端末の Agent に送るもの（agent_url・token で作る）を返す
+AgentFactory = Callable[[Terminal], AgentGateway]
 
 
 def _spawn_thread(fn: Callable[[], None]) -> None:
@@ -46,7 +53,8 @@ class RunService:
     def __init__(
         self,
         repository: InMemoryRunRepository,
-        agent: AgentGateway,
+        terminals: TerminalService,
+        agent_factory: AgentFactory,
         step_timeout_s: float,
         spawn: Callable[[Callable[[], None]], None] = _spawn_thread,
         sleep: Callable[[float], None] = time.sleep,
@@ -56,29 +64,28 @@ class RunService:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._repo = repository
-        self._agent = agent
+        self._terminals = terminals
+        self._agent_factory = agent_factory
         self._timeout = step_timeout_s
         self._spawn = spawn
         self._sleep = sleep
         self._id_factory = id_factory
         self._lock = threading.Lock()
-        self._waiters: dict[str, tuple[threading.Event, list[ResultMessage]]] = {}
-        self._clicker = (
-            ButtonClicker(
-                self._call_agent, finder, click_button or ClickButtonConfig(), sleep, clock
-            )
-            if finder is not None
-            else None
-        )
+        # command_id → (待つ Event, 結果の入れ物, 結果を送ってよい端末の token)
+        self._waiters: dict[str, tuple[threading.Event, list[ResultMessage], str]] = {}
+        self._finder = finder
+        self._click_cfg = click_button or ClickButtonConfig()
+        self._clock = clock
 
     def start_run(self, req: CreateRunRequest) -> CreateRunResponse:
+        terminal = self._terminals.get_terminal(req.terminal_id)  # なければ NotFoundError
         run_id = self._id_factory()
         steps = [
             StepRecord(i, f"{run_id}-{i:02d}", s.tool, s.arguments)
             for i, s in enumerate(req.steps, start=1)
         ]
-        self._repo.add(RunRecord(run_id, "running", steps))
-        self._spawn(lambda: self._execute(run_id))
+        self._repo.add(RunRecord(run_id, "running", terminal.terminal_id, steps))
+        self._spawn(lambda: self._execute(run_id, terminal))
         return CreateRunResponse(run_id)
 
     def get_run(self, run_id: str) -> RunView:
@@ -88,31 +95,57 @@ class RunService:
         return RunView(
             run.run_id,
             run.state,
+            run.terminal_id,
             [StepView(s.index, s.tool, s.arguments, s.state, s.text, s.error) for s in run.steps],
         )
 
-    def receive_result(self, msg: ResultMessage) -> bool:
-        """Agent からの結果。待っている STEP があれば起こす。知らない id は False。"""
+    def authenticate_results(self, bearer: str) -> bool:
+        """/results の Bearer が、端末か、結果を待っている run の端末の token か。"""
+        with self._lock:
+            tokens = [w[2] for w in self._waiters.values()]
+        tokens += self._terminals.tokens()
+        return any(hmac.compare_digest(bearer.encode(), t.encode()) for t in tokens)
+
+    def receive_result(self, msg: ResultMessage, bearer: str) -> bool:
+        """Agent からの結果。待っている STEP があれば起こす。知らない id は False。
+
+        待っている STEP の端末の token でなければ UnauthorizedError。
+        """
         with self._lock:
             waiter = self._waiters.get(msg.id)
         if waiter is None:
             log.warning("知らない結果 id を受けた: %s", msg.id)
             return False
-        event, box = waiter
+        event, box, token = waiter
+        if not hmac.compare_digest(bearer.encode(), token.encode()):
+            raise UnauthorizedError("この結果を送ってよい端末のトークンでない")
         box.append(msg)
         event.set()
         return True
 
-    def _execute(self, run_id: str) -> None:
+    def _execute(self, run_id: str, terminal: Terminal) -> None:
         run = self._repo.get(run_id)
         assert run is not None
+        agent = self._agent_factory(terminal)
+        token = terminal.token
+
+        def call(
+            command_id: str, tool: str, arguments: dict[str, Any]
+        ) -> tuple[ResultMessage | None, str | None]:
+            return self._call_agent(agent, token, command_id, tool, arguments)
+
+        clicker = (
+            ButtonClicker(call, self._finder, self._click_cfg, self._sleep, self._clock)
+            if self._finder is not None
+            else None
+        )
         fonts: FontMemo = {}  # click_button が決めたフォント。この run の間だけ覚える
         names = list(
             dict.fromkeys(s.arguments["name"] for s in run.steps if s.tool == TOOL_CLICK_BUTTON)
         )
         for step in run.steps:
             self._repo.update_step(run_id, step.index, "running")
-            error, text = self._run_step(step, fonts, names)
+            error, text = self._run_step(step, fonts, names, call, clicker)
             if error is not None:
                 self._repo.update_step(run_id, step.index, "failed", text, error)
                 for rest in run.steps[step.index :]:
@@ -123,17 +156,22 @@ class RunService:
         self._repo.set_run_state(run_id, "succeeded")
 
     def _run_step(
-        self, step: StepRecord, fonts: FontMemo, names: list[str]
+        self,
+        step: StepRecord,
+        fonts: FontMemo,
+        names: list[str],
+        call: CallAgent,
+        clicker: ButtonClicker | None,
     ) -> tuple[str | None, str]:
         """(error, text)。error が None なら成功。"""
         if step.tool == TOOL_WAIT:
             self._sleep(step.arguments["ms"] / 1000)
             return None, ""
         if step.tool == TOOL_CLICK_BUTTON:
-            if self._clicker is None:
+            if clicker is None:
                 return "この Server では click_button を使えない", ""
-            return self._clicker.run(step, fonts, names)
-        msg, error = self._call_agent(step.command_id, step.tool, step.arguments)
+            return clicker.run(step, fonts, names)
+        msg, error = call(step.command_id, step.tool, step.arguments)
         if error is not None:
             return error, ""
         assert msg is not None
@@ -142,16 +180,16 @@ class RunService:
         return None, msg.text
 
     def _call_agent(
-        self, command_id: str, tool: str, arguments: dict[str, Any]
+        self, agent: AgentGateway, token: str, command_id: str, tool: str, arguments: dict[str, Any]
     ) -> tuple[ResultMessage | None, str | None]:
         """Agent に 1 つ送り、結果を待つ。(結果, None) か (None, 送れない・時間切れの理由)。"""
         event = threading.Event()
         box: list[ResultMessage] = []
         with self._lock:
-            self._waiters[command_id] = (event, box)
+            self._waiters[command_id] = (event, box, token)
         try:
             try:
-                self._agent.send(command_id, tool, arguments)
+                agent.send(command_id, tool, arguments)
             except AgentError as e:
                 return None, str(e)
             if not event.wait(self._timeout):
