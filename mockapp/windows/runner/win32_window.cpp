@@ -115,16 +115,17 @@ void WindowClassRegistrar::UnregisterWindowClass() {
 }
 
 // %LOCALAPPDATA%\botler\mockapp\settings.ini の [window] maximized を読む。
-// false のときだけ通常の大きさ。ファイルや値がなければ最大化（Dart 側と同じ既定）。
+// true のときだけ最大化。ファイルや値がなければ通常の大きさ（Dart 側と同じ既定）。
+// 位置と大きさ（x・y・width・height）は、起動後に Dart 側（native_window.dart）が決める。
 static bool ReadStartMaximized() {
   wchar_t path[MAX_PATH];
   if (ExpandEnvironmentStrings(
           L"%LOCALAPPDATA%\\botler\\mockapp\\settings.ini", path,
           MAX_PATH) == 0) {
-    return true;
+    return false;
   }
   wchar_t value[64];
-  GetPrivateProfileString(L"window", L"maximized", L"true", value, 64, path);
+  GetPrivateProfileString(L"window", L"maximized", L"false", value, 64, path);
   // 値の後ろのコメント（空白・; ・#）を落とし、小文字で比べる
   std::wstring v;
   for (const wchar_t* c = value; *c && *c != L' ' && *c != L'\t' &&
@@ -132,7 +133,31 @@ static bool ReadStartMaximized() {
        ++c) {
     v += static_cast<wchar_t>(towlower(*c));
   }
-  return v != L"false";
+  return v == L"true";
+}
+
+// settings.ini の [window] の整数を読む。整数でない・範囲外なら既定値（Dart 側と同じ規則）。
+static int ReadWindowInt(const wchar_t* key, int def, int min_value) {
+  wchar_t path[MAX_PATH];
+  if (ExpandEnvironmentStrings(
+          L"%LOCALAPPDATA%\\botler\\mockapp\\settings.ini", path,
+          MAX_PATH) == 0) {
+    return def;
+  }
+  wchar_t value[64];
+  GetPrivateProfileString(L"window", key, L"", value, 64, path);
+  // 値の後ろのコメント（空白・; ・#）を落とす
+  std::wstring v;
+  for (const wchar_t* c = value; *c && *c != L' ' && *c != L'\t' &&
+                                 *c != L';' && *c != L'#';
+       ++c) {
+    v += *c;
+  }
+  if (v.empty()) return def;
+  wchar_t* end = nullptr;
+  long n = wcstol(v.c_str(), &end, 10);
+  if (*end != L'\0' || n < min_value || n > 100000) return def;
+  return static_cast<int>(n);
 }
 
 Win32Window::Win32Window() {
@@ -182,6 +207,14 @@ bool Win32Window::Create(const std::wstring& title,
       MoveWindow(window, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  FALSE);
     }
+  } else {
+    // 位置と大きさ（ウィンドウ全体、物理ピクセル）。Flutter の画面を作る前に決める。
+    // 表示してから変えると、最初のフレームが描かれずウィンドウが出ないことがある
+    SetWindowPos(window, nullptr, ReadWindowInt(L"x", 0, -100000),
+                 ReadWindowInt(L"y", 0, -100000),
+                 ReadWindowInt(L"width", 1280, 200),
+                 ReadWindowInt(L"height", 800, 200),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
   return OnCreate();

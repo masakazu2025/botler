@@ -4,10 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../models/category.dart';
 import '../models/task.dart';
 import '../settings/app_config.dart';
+import '../settings/footer.dart';
 import 'app_theme.dart';
 import 'confirm_dialog.dart';
+import 'footer_bar.dart';
 import 'settings_page.dart';
-import 'shortcuts_help.dart';
 import 'task_controller.dart';
 import 'task_edit_page.dart';
 
@@ -46,7 +47,8 @@ class _TaskListPageState extends State<TaskListPage> {
     Navigator.of(context)
         .push(
           MaterialPageRoute<void>(
-            builder: (_) => TaskEditPage(controller: c, task: t),
+            builder: (_) =>
+                TaskEditPage(controller: c, task: t, config: widget.config),
           ),
         )
         .then((_) {
@@ -93,101 +95,100 @@ class _TaskListPageState extends State<TaskListPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
-            _edit(null),
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-            _searchFocus.requestFocus(),
-        const SingleActivator(LogicalKeyboardKey.f1): () =>
-            showShortcutsHelp(context),
+    final bindings = widget.config.footer.of(FooterScreen.list);
+    final actions = <String, VoidCallback>{
+      '新規': () => _edit(null),
+      '編集': () {
+        final t = _selected;
+        if (t != null) _edit(t);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('タスク'),
-          actions: [
-            IconButton(
-              tooltip: 'ショートカット一覧',
-              icon: const Icon(Icons.keyboard_outlined),
-              onPressed: () => showShortcutsHelp(context),
-            ),
-            IconButton(
-              tooltip: '設定を見る',
-              icon: const Icon(Icons.tune),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SettingsPage(config: widget.config),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: FilledButton.icon(
-                onPressed: () => _edit(null),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('新規'),
-              ),
-            ),
-          ],
-        ),
-        body: ListenableBuilder(
-          listenable: c,
-          builder: (context, _) {
-            final list = c.visible;
-            return Column(
-              children: [
-                _filterBar(scheme),
-                Divider(color: scheme.outlineVariant),
-                _header(scheme, list.length),
-                Divider(color: scheme.outlineVariant),
-                Expanded(
-                  child: Semantics(
-                    label: 'タスク一覧',
-                    container: true,
-                    child: CallbackShortcuts(
-                      bindings: {
-                        const SingleActivator(
-                          LogicalKeyboardKey.arrowDown,
-                        ): () =>
-                            _move(1),
-                        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-                            _move(-1),
-                        const SingleActivator(LogicalKeyboardKey.enter): () =>
-                            _edit(_selected),
-                        const SingleActivator(LogicalKeyboardKey.delete):
-                            _deleteSelected,
-                      },
-                      child: Focus(
-                        focusNode: _listFocus,
-                        autofocus: true,
-                        child: list.isEmpty
-                            ? Center(
-                                child: Text(
-                                  c.totalCount == 0
-                                      ? 'タスクがありません。Ctrl+N で追加できます'
-                                      : '条件に合うタスクがありません',
-                                  style: TextStyle(
-                                    color: scheme.onSurfaceVariant,
+      '削除': _deleteSelected,
+      '検索': () => _searchFocus.requestFocus(),
+      '設定': _openSettings,
+    };
+    return FooterKeys(
+      bindings: bindings,
+      actions: actions,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+              _searchFocus.requestFocus(),
+        },
+        child: Scaffold(
+          appBar: AppBar(title: const Text('タスク')),
+          bottomNavigationBar: FooterBar(bindings: bindings, actions: actions),
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (context, _) {
+              final list = c.visible;
+              return Column(
+                children: [
+                  _filterBar(scheme),
+                  Divider(color: scheme.outlineVariant),
+                  _header(scheme, list.length),
+                  Divider(color: scheme.outlineVariant),
+                  Expanded(
+                    child: Semantics(
+                      label: 'タスク一覧',
+                      container: true,
+                      child: CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(
+                            LogicalKeyboardKey.arrowDown,
+                          ): () =>
+                              _move(1),
+                          const SingleActivator(
+                            LogicalKeyboardKey.arrowUp,
+                          ): () =>
+                              _move(-1),
+                          const SingleActivator(LogicalKeyboardKey.enter): () =>
+                              _edit(_selected),
+                          const SingleActivator(LogicalKeyboardKey.delete):
+                              _deleteSelected,
+                        },
+                        child: Focus(
+                          focusNode: _listFocus,
+                          autofocus: true,
+                          child: list.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    c.totalCount == 0
+                                        ? 'タスクがありません。フッターの「新規」で追加できます'
+                                        : '条件に合うタスクがありません',
+                                    style: TextStyle(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
                                   ),
+                                )
+                              : ListView.builder(
+                                  controller: _scroll,
+                                  itemExtent: 52,
+                                  itemCount: list.length,
+                                  itemBuilder: (_, i) => _row(list[i], scheme),
                                 ),
-                              )
-                            : ListView.builder(
-                                controller: _scroll,
-                                itemExtent: 52,
-                                itemCount: list.length,
-                                itemBuilder: (_, i) => _row(list[i], scheme),
-                              ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
+  }
+
+  void _openSettings() {
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsPage(config: widget.config),
+          ),
+        )
+        .then((_) {
+          if (mounted) _listFocus.requestFocus();
+        });
   }
 
   Widget _filterBar(ColorScheme scheme) {
