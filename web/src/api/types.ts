@@ -23,5 +23,21 @@ export interface StepView {
 export interface RunView {
   run_id: string;
   state: RunState;
+  terminal_id: string;
   steps: StepView[];
 }
+
+export interface TerminalView {
+  terminal_id: string;
+  name: string;
+  agent_url: string;
+}
+
+export interface CreateTerminalRequest {
+  name: string;
+  agent_url: string;
+  token: string;
+}
+
+// 渡した項目だけ変える
+export type UpdateTerminalRequest = Partial<CreateTerminalRequest>;

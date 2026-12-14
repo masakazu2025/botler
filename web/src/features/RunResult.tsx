@@ -18,11 +18,13 @@ const STEP_TONE: Record<StepState, Tone> = {
 const RUN_LABEL: Record<RunState, string> = { running: "実行中", succeeded: "成功", failed: "失敗" };
 const RUN_TONE: Record<RunState, Tone> = { running: "primary", succeeded: "success", failed: "danger" };
 
-export function RunResult({ run }: { run: RunView }) {
+export function RunResult({ run, terminalName }: { run: RunView; terminalName?: string }) {
   const failed = run.steps.find((s) => s.state === "failed");
   return (
     <div>
       <p>
+        端末：{terminalName ?? run.terminal_id}
+        <span className="ms-3" />
         全体の状態：<StatusBadge label={RUN_LABEL[run.state]} tone={RUN_TONE[run.state]} />
         {failed && (
           <span className="ms-3 text-danger">
