@@ -25,6 +25,7 @@ void main() {
       (c.windowX, c.windowY, c.windowWidth, c.windowHeight),
       (0, 0, 1280, 800),
     );
+    expect((c.fontFamily, c.fontSize), ('Yu Gothic UI', 13));
     expect(File('$base/footer.csv').existsSync(), isTrue);
     expect(c.footer.usedDefault.values.every((v) => !v), isTrue);
     expect(c.footer.of(FooterScreen.list).length, 5);
@@ -81,6 +82,25 @@ void main() {
     expect(c.startMaximized, isFalse);
     expect(c.problems.length, 3);
     expect(c.iniEntries.where((e) => e.problem != null).length, 3);
+  });
+
+  test('[font] を読む', () {
+    File('${dir.path}/settings.ini')
+        .writeAsStringSync('[font]\nfamily=Meiryo UI\nsize=20\n');
+    final c = loadConfig(registry: FakeRegistryReader(), baseDir: dir.path);
+    expect((c.fontFamily, c.fontSize), ('Meiryo UI', 20));
+    expect(c.problems, isEmpty);
+  });
+
+  test('[font] の不正な値は既定値に戻して理由を残す', () {
+    for (final size in ['7', '33', 'abc', '12.5']) {
+      File('${dir.path}/settings.ini')
+          .writeAsStringSync('[font]\nfamily=\nsize=$size\n');
+      final c = loadConfig(registry: FakeRegistryReader(), baseDir: dir.path);
+      expect((c.fontFamily, c.fontSize), ('Yu Gothic UI', 13), reason: size);
+      expect(c.problems.length, 1, reason: size);
+      expect(c.iniEntries.where((e) => e.problem != null).length, 1);
+    }
   });
 
   test('footer.csv を読み、不正な行は捨てて理由を残す', () {

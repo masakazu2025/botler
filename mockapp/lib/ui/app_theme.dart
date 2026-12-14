@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../settings/app_config.dart' show defaultFontFamily;
+
 /// 数字・期日用の等幅寄りの書体。
 const monoFamily = 'Consolas';
 const monoStyle = TextStyle(
@@ -9,7 +11,11 @@ const monoStyle = TextStyle(
 );
 
 /// クールな配色（ダーク基調・寒色アクセント・フラット・小さい角丸・細い区切り線）。
-ThemeData buildTheme(Color accent, Brightness brightness) {
+ThemeData buildTheme(
+  Color accent,
+  Brightness brightness, {
+  String fontFamily = defaultFontFamily,
+}) {
   final dark = brightness == Brightness.dark;
   final base = ColorScheme.fromSeed(seedColor: accent, brightness: brightness);
   final scheme = base.copyWith(
@@ -120,7 +126,10 @@ ThemeData buildTheme(Color accent, Brightness brightness) {
         (dark
                 ? Typography.material2021().white
                 : Typography.material2021().black)
-            .apply(fontFamilyFallback: const ['Yu Gothic UI', 'Meiryo UI'])
+            .apply(
+              fontFamily: fontFamily,
+              fontFamilyFallback: const ['Yu Gothic UI', 'Meiryo UI'],
+            )
             .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface),
   );
 }

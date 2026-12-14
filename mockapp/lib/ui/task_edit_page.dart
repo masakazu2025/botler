@@ -132,6 +132,8 @@ class _TaskEditPageState extends State<TaskEditPage> {
             bottomNavigationBar: FooterBar(
               bindings: bindings,
               actions: actions,
+              fontFamily: widget.config.fontFamily,
+              fontSize: widget.config.fontSize,
             ),
             body: Align(
               alignment: Alignment.topCenter,

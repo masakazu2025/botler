@@ -49,9 +49,19 @@ class FooterKeys extends StatelessWidget {
 
 /// 画面の下端のフッター。2 段 × 12 スロットで、幅は等分（中身の幅 ÷ 12）、1 段の高さは [footerRowHeight]。
 class FooterBar extends StatelessWidget {
-  const FooterBar({super.key, required this.bindings, required this.actions});
+  const FooterBar({
+    super.key,
+    required this.bindings,
+    required this.actions,
+    required this.fontFamily,
+    required this.fontSize,
+  });
   final List<FooterBinding> bindings;
   final Map<String, VoidCallback> actions;
+
+  /// ボタンの文字の書体と大きさ（settings.ini の [font]）。
+  final String fontFamily;
+  final int fontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -117,7 +127,10 @@ class FooterBar extends StatelessWidget {
               child: Text(
                 '${b.keyLabel} ${b.button}',
                 maxLines: 1,
-                style: const TextStyle(fontSize: 13),
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: fontSize.toDouble(),
+                ),
               ),
             ),
           ),

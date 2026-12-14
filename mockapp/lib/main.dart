@@ -51,8 +51,16 @@ class MockApp extends StatelessWidget {
       title: config.windowTitle,
       debugShowCheckedModeBanner: false,
       themeMode: config.themeMode,
-      theme: buildTheme(config.accent, Brightness.light),
-      darkTheme: buildTheme(config.accent, Brightness.dark),
+      theme: buildTheme(
+        config.accent,
+        Brightness.light,
+        fontFamily: config.fontFamily,
+      ),
+      darkTheme: buildTheme(
+        config.accent,
+        Brightness.dark,
+        fontFamily: config.fontFamily,
+      ),
       home: TaskListPage(controller: controller, config: config),
     );
   }
