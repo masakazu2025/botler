@@ -64,6 +64,7 @@ def test_chunked_multipart(service, agent):
         assert resp.startswith(b"HTTP/1.1 200")
         assert wait_until(lambda: len(seen) == 1)
         assert seen[0].id == "abc-01" and seen[0].text == "clicked"
+        assert seen[0].shot is not None and seen[0].shot.startswith(b"\x89PNG")
     finally:
         server.shutdown()
         t.join(timeout=5)

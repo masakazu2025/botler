@@ -58,8 +58,9 @@ def create_app(service: RunService, token: str) -> Flask:
         expected = f"Bearer {token}"
         if not hmac.compare_digest(auth.encode(), expected.encode()):
             return _error(401, "unauthorized", "トークンが違う")
-        # 画像（shot パート）は今回は読み捨てる
-        msg = parse_result(request.form.get("result"))
+        shots = request.files.getlist("shot")
+        shot = shots[0].read() if shots else None  # 最初の 1 枚だけ使う
+        msg = parse_result(request.form.get("result"), shot)
         known = service.receive_result(msg)
         return jsonify({"id": msg.id, "state": "accepted" if known else "unknown"}), 200
 

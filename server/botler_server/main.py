@@ -5,7 +5,9 @@ import sys
 
 from .agent_client import HttpAgentClient
 from .api import create_app
+from .button_finder import ButtonFinder
 from .config import ConfigError, load_config
+from .gdi_text import gdi_render
 from .repository import InMemoryRunRepository
 from .service import RunService
 
@@ -20,10 +22,18 @@ def main(argv: list[str]) -> int:
         print(f"botler server: 設定が悪い: {e}", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO, format="botler server: %(message)s")
+    cb = cfg.click_button
     service = RunService(
         InMemoryRunRepository(),
         HttpAgentClient(cfg.agent_url, cfg.token),
         cfg.step_timeout_s,
+        finder=ButtonFinder(
+            gdi_render,
+            cb.fonts,
+            range(cb.size_min, cb.size_max + 1),
+            cb.threshold,
+        ),
+        click_button=cb,
     )
     app = create_app(service, cfg.token)
     app.run(host=cfg.host, port=cfg.port, threaded=True, use_reloader=False)

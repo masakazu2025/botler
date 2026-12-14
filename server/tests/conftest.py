@@ -21,6 +21,9 @@ class FakeAgent:
         self.fail_on: dict[str, str] = {}  # tool -> send 失敗の理由
         self.error_result_tools: set[str] = set()
         self.silent_tools: set[str] = set()
+        # screenshot の結果に付ける PNG。撮るたびに前から 1 枚ずつ渡し、最後の 1 枚は繰り返す
+        self.screens: list[bytes] = []
+        self.shots_taken = 0
 
     def send(self, command_id: str, tool: str, arguments: dict) -> None:
         self.sent.append((command_id, tool, arguments))
@@ -29,7 +32,11 @@ class FakeAgent:
         if tool in self.silent_tools:
             return
         is_error = tool in self.error_result_tools
-        msg = ResultMessage(command_id, tool, is_error, f"{tool} done")
+        shot = None
+        if tool == "screenshot" and self.screens:
+            shot = self.screens[min(self.shots_taken, len(self.screens) - 1)]
+            self.shots_taken += 1
+        msg = ResultMessage(command_id, tool, is_error, f"{tool} done", shot)
         assert self.service is not None
         threading.Thread(target=self.service.receive_result, args=(msg,)).start()
 
@@ -50,8 +57,8 @@ def agent():
 
 @pytest.fixture
 def make_service(agent):
-    def _make(step_timeout_s=2.0, sleep=lambda s: None):
-        service = RunService(InMemoryRunRepository(), agent, step_timeout_s, sleep=sleep)
+    def _make(step_timeout_s=2.0, sleep=lambda s: None, **kwargs):
+        service = RunService(InMemoryRunRepository(), agent, step_timeout_s, sleep=sleep, **kwargs)
         agent.service = service
         return service
 

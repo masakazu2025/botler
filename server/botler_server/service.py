@@ -8,8 +8,12 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Protocol
 
+from .button_finder import ButtonFinder
+from .click_button import ButtonClicker, FontMemo
+from .config import ClickButtonConfig
 from .errors import AgentError, NotFoundError
 from .models import (
+    TOOL_CLICK_BUTTON,
     TOOL_WAIT,
     CreateRunRequest,
     CreateRunResponse,
@@ -47,6 +51,9 @@ class RunService:
         spawn: Callable[[Callable[[], None]], None] = _spawn_thread,
         sleep: Callable[[float], None] = time.sleep,
         id_factory: Callable[[], str] = new_run_id,
+        finder: ButtonFinder | None = None,
+        click_button: ClickButtonConfig | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._repo = repository
         self._agent = agent
@@ -56,6 +63,13 @@ class RunService:
         self._id_factory = id_factory
         self._lock = threading.Lock()
         self._waiters: dict[str, tuple[threading.Event, list[ResultMessage]]] = {}
+        self._clicker = (
+            ButtonClicker(
+                self._call_agent, finder, click_button or ClickButtonConfig(), sleep, clock
+            )
+            if finder is not None
+            else None
+        )
 
     def start_run(self, req: CreateRunRequest) -> CreateRunResponse:
         run_id = self._id_factory()
@@ -92,9 +106,13 @@ class RunService:
     def _execute(self, run_id: str) -> None:
         run = self._repo.get(run_id)
         assert run is not None
+        fonts: FontMemo = {}  # click_button が決めたフォント。この run の間だけ覚える
+        names = list(
+            dict.fromkeys(s.arguments["name"] for s in run.steps if s.tool == TOOL_CLICK_BUTTON)
+        )
         for step in run.steps:
             self._repo.update_step(run_id, step.index, "running")
-            error, text = self._run_step(step)
+            error, text = self._run_step(step, fonts, names)
             if error is not None:
                 self._repo.update_step(run_id, step.index, "failed", text, error)
                 for rest in run.steps[step.index :]:
@@ -104,26 +122,41 @@ class RunService:
             self._repo.update_step(run_id, step.index, "succeeded", text)
         self._repo.set_run_state(run_id, "succeeded")
 
-    def _run_step(self, step: StepRecord) -> tuple[str | None, str]:
+    def _run_step(
+        self, step: StepRecord, fonts: FontMemo, names: list[str]
+    ) -> tuple[str | None, str]:
         """(error, text)。error が None なら成功。"""
         if step.tool == TOOL_WAIT:
             self._sleep(step.arguments["ms"] / 1000)
             return None, ""
+        if step.tool == TOOL_CLICK_BUTTON:
+            if self._clicker is None:
+                return "この Server では click_button を使えない", ""
+            return self._clicker.run(step, fonts, names)
+        msg, error = self._call_agent(step.command_id, step.tool, step.arguments)
+        if error is not None:
+            return error, ""
+        assert msg is not None
+        if msg.is_error:
+            return msg.text or "Agent が失敗を返した", msg.text
+        return None, msg.text
+
+    def _call_agent(
+        self, command_id: str, tool: str, arguments: dict[str, Any]
+    ) -> tuple[ResultMessage | None, str | None]:
+        """Agent に 1 つ送り、結果を待つ。(結果, None) か (None, 送れない・時間切れの理由)。"""
         event = threading.Event()
         box: list[ResultMessage] = []
         with self._lock:
-            self._waiters[step.command_id] = (event, box)
+            self._waiters[command_id] = (event, box)
         try:
             try:
-                self._agent.send(step.command_id, step.tool, step.arguments)
+                self._agent.send(command_id, tool, arguments)
             except AgentError as e:
-                return str(e), ""
+                return None, str(e)
             if not event.wait(self._timeout):
-                return f"結果が {self._timeout:g} 秒以内に届かなかった", ""
-            msg = box[0]
-            if msg.is_error:
-                return msg.text or "Agent が失敗を返した", msg.text
-            return None, msg.text
+                return None, f"結果が {self._timeout:g} 秒以内に届かなかった"
+            return box[0], None
         finally:
             with self._lock:
-                self._waiters.pop(step.command_id, None)
+                self._waiters.pop(command_id, None)
