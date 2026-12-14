@@ -1,6 +1,5 @@
 {
   "listen": "127.0.0.1:9000",
-  "agent_url": "http://127.0.0.1:8750",
-  "token": "change-me-to-a-long-random-string",
+  "db_path": "botler-server.db",
   "step_timeout_s": 30
 }

@@ -5,11 +5,24 @@ import pytest
 
 from botler_server.api import create_app
 from botler_server.errors import AgentError
-from botler_server.models import ResultMessage
+from botler_server.models import CreateTerminalRequest, ResultMessage, Terminal
 from botler_server.repository import InMemoryRunRepository
 from botler_server.service import RunService
+from botler_server.terminal_repository import SqlTerminalRepository, create_sqlite_engine
+from botler_server.terminal_service import TerminalService
 
 TOKEN = "0123456789abcdef-token"
+AGENT_URL = "http://agent-a:8750"
+TID = "t-1"  # terminal_service が最初に振る ID（conftest の端末）
+
+
+class _Gateway:
+    def __init__(self, fake: "FakeAgent", terminal: Terminal) -> None:
+        self._fake = fake
+        self._terminal = terminal
+
+    def send(self, command_id: str, tool: str, arguments: dict) -> None:
+        self._fake.send(command_id, tool, arguments, self._terminal)
 
 
 class FakeAgent:
@@ -17,6 +30,7 @@ class FakeAgent:
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, str, dict]] = []
+        self.sent_to: list[tuple[str, str]] = []  # 送った先の (agent_url, token)
         self.service: RunService | None = None
         self.fail_on: dict[str, str] = {}  # tool -> send 失敗の理由
         self.error_result_tools: set[str] = set()
@@ -25,8 +39,14 @@ class FakeAgent:
         self.screens: list[bytes] = []
         self.shots_taken = 0
 
-    def send(self, command_id: str, tool: str, arguments: dict) -> None:
+    def factory(self, terminal: Terminal) -> _Gateway:
+        return _Gateway(self, terminal)
+
+    def send(
+        self, command_id: str, tool: str, arguments: dict, terminal: Terminal | None = None
+    ) -> None:
         self.sent.append((command_id, tool, arguments))
+        self.sent_to.append((terminal.agent_url, terminal.token) if terminal else ("", ""))
         if tool in self.fail_on:
             raise AgentError(self.fail_on[tool])
         if tool in self.silent_tools:
@@ -38,7 +58,9 @@ class FakeAgent:
             self.shots_taken += 1
         msg = ResultMessage(command_id, tool, is_error, f"{tool} done", shot)
         assert self.service is not None
-        threading.Thread(target=self.service.receive_result, args=(msg,)).start()
+        threading.Thread(
+            target=self.service.receive_result, args=(msg, terminal.token if terminal else TOKEN)
+        ).start()
 
 
 def wait_until(cond, timeout=5.0):
@@ -56,9 +78,20 @@ def agent():
 
 
 @pytest.fixture
-def make_service(agent):
+def terminals(tmp_path):
+    ids = iter(f"t-{i}" for i in range(1, 1000))
+    repo = SqlTerminalRepository(create_sqlite_engine(str(tmp_path / "botler.db")))
+    svc = TerminalService(repo, id_factory=lambda: next(ids))
+    svc.create(CreateTerminalRequest("term-a", AGENT_URL, TOKEN))  # TID
+    return svc
+
+
+@pytest.fixture
+def make_service(agent, terminals):
     def _make(step_timeout_s=2.0, sleep=lambda s: None, **kwargs):
-        service = RunService(InMemoryRunRepository(), agent, step_timeout_s, sleep=sleep, **kwargs)
+        service = RunService(
+            InMemoryRunRepository(), terminals, agent.factory, step_timeout_s, sleep=sleep, **kwargs
+        )
         agent.service = service
         return service
 
@@ -71,5 +104,5 @@ def service(make_service):
 
 
 @pytest.fixture
-def client(service):
-    return create_app(service, TOKEN).test_client()
+def client(service, terminals):
+    return create_app(service, terminals).test_client()

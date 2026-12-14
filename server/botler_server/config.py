@@ -39,8 +39,7 @@ class ClickButtonConfig:
 class Config:
     host: str
     port: int
-    agent_url: str
-    token: str
+    db_path: str
     step_timeout_s: float
     click_button: ClickButtonConfig = field(default_factory=ClickButtonConfig)
 
@@ -109,20 +108,16 @@ def parse_config(data: Any) -> Config:
     host, sep, port_s = listen.rpartition(":")
     if not sep or not host or not port_s.isdigit() or not 1 <= int(port_s) <= 65535:
         raise ConfigError("設定 listen は host:port（ポートは 1〜65535）で書く")
-    agent_url = _need(data, "agent_url", str, "http:// で始まる文字列")
-    if not agent_url.startswith("http://") or len(agent_url) <= len("http://"):
-        raise ConfigError("設定 agent_url は http:// で始まる URL で書く")
-    token = _need(data, "token", str, "文字列")
-    if len(token) < 16 or any(c.isspace() for c in token):
-        raise ConfigError("設定 token は 16 文字以上で、空白なしで書く")
+    db_path = _need(data, "db_path", str, "sqlite のファイルのパスの文字列")
+    if not db_path.strip():
+        raise ConfigError("設定 db_path は空でないパスで書く")
     timeout = _need(data, "step_timeout_s", (int, float), "数")
     if timeout <= 0:
         raise ConfigError("設定 step_timeout_s は 0 より大きい数で書く")
     return Config(
         host=host,
         port=int(port_s),
-        agent_url=agent_url.rstrip("/"),
-        token=token,
+        db_path=db_path,
         step_timeout_s=float(timeout),
         click_button=_parse_click_button(data["click_button"])
         if "click_button" in data

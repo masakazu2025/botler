@@ -12,9 +12,13 @@ from .models import (
     MAX_WAIT_MS,
     TOOL_CLICK_BUTTON,
     CreateRunRequest,
+    CreateTerminalRequest,
     ResultMessage,
     StepSpec,
+    UpdateTerminalRequest,
 )
+
+MAX_NAME_LEN = 100
 
 
 def _is_int(v: Any) -> bool:
@@ -75,9 +79,53 @@ def _check_arguments(n: int, tool: str, args: dict[str, Any]) -> None:
             raise InvalidRequestError(f"{where}: wait の arguments.ms は 0〜{MAX_WAIT_MS} の整数")
 
 
+def _check_name(v: Any) -> str:
+    if not isinstance(v, str) or not v.strip() or len(v) > MAX_NAME_LEN:
+        raise InvalidRequestError(f"name は空でない {MAX_NAME_LEN} 文字までの文字列")
+    return v
+
+
+def _check_agent_url(v: Any) -> str:
+    if not isinstance(v, str) or not v.startswith("http://") or len(v) <= len("http://"):
+        raise InvalidRequestError("agent_url は http:// で始まる URL")
+    return v.rstrip("/")
+
+
+def _check_token(v: Any) -> str:
+    if not isinstance(v, str) or len(v) < 16 or any(c.isspace() for c in v):
+        raise InvalidRequestError("token は 16 文字以上で、空白なしの文字列")
+    return v
+
+
+def parse_create_terminal(body: Any) -> CreateTerminalRequest:
+    if not isinstance(body, dict):
+        raise InvalidRequestError("本文は JSON のオブジェクトで送る")
+    for k in ("name", "agent_url", "token"):
+        if k not in body:
+            raise InvalidRequestError(f"{k} は必須")
+    return CreateTerminalRequest(
+        _check_name(body["name"]), _check_agent_url(body["agent_url"]), _check_token(body["token"])
+    )
+
+
+def parse_update_terminal(body: Any) -> UpdateTerminalRequest:
+    if not isinstance(body, dict):
+        raise InvalidRequestError("本文は JSON のオブジェクトで送る")
+    if not any(k in body for k in ("name", "agent_url", "token")):
+        raise InvalidRequestError("name・agent_url・token のどれかを送る")
+    return UpdateTerminalRequest(
+        _check_name(body["name"]) if "name" in body else None,
+        _check_agent_url(body["agent_url"]) if "agent_url" in body else None,
+        _check_token(body["token"]) if "token" in body else None,
+    )
+
+
 def parse_create_run(body: Any) -> CreateRunRequest:
     if not isinstance(body, dict):
         raise InvalidRequestError("本文は JSON のオブジェクトで送る")
+    terminal_id = body.get("terminal_id")
+    if not isinstance(terminal_id, str) or not terminal_id:
+        raise InvalidRequestError("terminal_id は文字列で必須")
     steps = body.get("steps")
     if not isinstance(steps, list):
         raise InvalidRequestError("steps は配列で必須")
@@ -95,7 +143,7 @@ def parse_create_run(body: Any) -> CreateRunRequest:
             raise InvalidRequestError(f"steps[{n}]: arguments はオブジェクトで必須")
         _check_arguments(n, tool, args)
         out.append(StepSpec(tool, args))
-    return CreateRunRequest(out)
+    return CreateRunRequest(terminal_id, out)
 
 
 def parse_result(text: str | None, shot: bytes | None = None) -> ResultMessage:

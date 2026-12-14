@@ -11,16 +11,16 @@ from botler_server.models import ResultMessage
 from tests.conftest import TOKEN, wait_until
 
 
-def test_chunked_multipart(service, agent):
+def test_chunked_multipart(service, agent, terminals):
     seen: list[ResultMessage] = []
     real = service.receive_result
 
-    def spy(msg):
+    def spy(msg, bearer):
         seen.append(msg)
-        return real(msg)
+        return real(msg, bearer)
 
     service.receive_result = spy
-    server = make_server("127.0.0.1", 0, create_app(service, TOKEN), threaded=True)
+    server = make_server("127.0.0.1", 0, create_app(service, terminals), threaded=True)
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
