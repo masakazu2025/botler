@@ -14,7 +14,7 @@ async function errorOf(res: Response): Promise<ApiError> {
   return new ApiError(`Server がエラーを返した（${res.status}）`);
 }
 
-async function request(url: string, init?: RequestInit): Promise<Response> {
+export async function request(url: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, init);
@@ -25,11 +25,11 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
-export async function startRun(steps: StepSpec[]): Promise<string> {
+export async function startRun(terminalId: string, steps: StepSpec[]): Promise<string> {
   const res = await request("/api/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ steps }),
+    body: JSON.stringify({ terminal_id: terminalId, steps }),
   });
   const body = (await res.json()) as { run_id: string };
   return body.run_id;

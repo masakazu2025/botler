@@ -1,7 +1,8 @@
 // Bootstrap を使うのはこのフォルダーの中だけ。
 import "bootstrap/dist/css/bootstrap.min.css";
 import { useId, type ChangeEvent, type ReactNode } from "react";
-import { Alert, Badge, Button, Container, Form, Table } from "react-bootstrap";
+import { Link } from "react-router-dom";
+import { Alert, Badge, Button, Container, Form, InputGroup, Nav, Table } from "react-bootstrap";
 
 export function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -23,6 +24,7 @@ export function ActionButton(props: {
     <Button
       variant={props.variant ?? "primary"}
       size={props.small ? "sm" : undefined}
+      className="text-nowrap"
       disabled={props.disabled}
       onClick={props.onClick}
     >
@@ -35,10 +37,14 @@ export function TextInput(props: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  type?: "text" | "password";
+  placeholder?: string;
 }) {
   return (
     <Form.Control
       size="sm"
+      type={props.type ?? "text"}
+      placeholder={props.placeholder ?? props.label}
       aria-label={props.label}
       value={props.value}
       onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
@@ -104,4 +110,50 @@ export function FileInput(props: { label: string; accept: string; disabled?: boo
       />
     </Form.Group>
   );
+}
+
+export function ChoiceSelect(props: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  disabled?: boolean;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <InputGroup size="sm">
+      <InputGroup.Text>{props.label}</InputGroup.Text>
+      <Form.Select
+        aria-label={props.label}
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(e: ChangeEvent<HTMLSelectElement>) => props.onChange(e.target.value)}
+      >
+        {props.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Form.Select>
+    </InputGroup>
+  );
+}
+
+export function NavBar({ items }: { items: Array<{ to: string; label: string }> }) {
+  return (
+    <Nav className="border-bottom px-3">
+      {items.map((i) => (
+        <Link key={i.to} to={i.to} className="nav-link">
+          {i.label}
+        </Link>
+      ))}
+    </Nav>
+  );
+}
+
+export function TextLink({ to, label }: { to: string; label: string }) {
+  return <Link to={to}>{label}</Link>;
+}
+
+export function WarningNotice({ children }: { children: ReactNode }) {
+  return <Alert variant="warning">{children}</Alert>;
 }

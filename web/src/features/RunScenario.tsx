@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { getRun, startRun } from "../api/runs";
-import type { RunView } from "../api/types";
-import { ActionButton, ErrorNotice, FileInput } from "../ui";
+import { listTerminals } from "../api/terminals";
+import type { RunView, TerminalView } from "../api/types";
+import { ActionButton, ChoiceSelect, ErrorNotice, FileInput, TextLink, WarningNotice } from "../ui";
 import { RunResult } from "./RunResult";
 import { StepEditor } from "./StepEditor";
 import { newDraft, parseScenario, toSpec, type StepDraft } from "./stepFields";
@@ -14,14 +15,29 @@ export function RunScenario() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [terminals, setTerminals] = useState<TerminalView[] | null>(null);
+  const [selectedId, setSelectedId] = useState("");
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
+    listTerminals().then(
+      (list) => {
+        if (alive.current) setTerminals(list);
+      },
+      (e) => {
+        if (!alive.current) return;
+        setTerminals([]);
+        setError(e instanceof Error ? e.message : "不明なエラー");
+      },
+    );
     return () => {
       alive.current = false;
     };
   }, []);
+
+  const terminalId = terminals?.find((t) => t.terminal_id === selectedId)?.terminal_id ?? terminals?.[0]?.terminal_id ?? "";
+  const noTerminal = terminals !== null && terminals.length === 0;
 
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,7 +57,7 @@ export function RunScenario() {
     setError(null);
     setRun(null);
     try {
-      const runId = await startRun(steps.map(toSpec));
+      const runId = await startRun(terminalId, steps.map(toSpec));
       for (;;) {
         const view = await getRun(runId);
         if (!alive.current) return;
@@ -64,11 +80,25 @@ export function RunScenario() {
       </div>
       {loadError && <ErrorNotice message={loadError} />}
       <StepEditor steps={steps} onChange={setSteps} disabled={busy} />
-      <div className="mb-3">
-        <ActionButton label="流す" disabled={busy || steps.length === 0} onClick={start} />
+      {noTerminal && (
+        <WarningNotice>
+          端末がないので流せない。<TextLink to="/terminals" label="端末の画面" />で登録する。
+        </WarningNotice>
+      )}
+      <div className="mb-3 d-flex gap-2 align-items-center">
+        {terminals && terminals.length > 0 && (
+          <ChoiceSelect
+            label="流す端末"
+            value={terminalId}
+            disabled={busy}
+            options={terminals.map((t) => ({ value: t.terminal_id, label: t.name }))}
+            onChange={setSelectedId}
+          />
+        )}
+        <ActionButton label="流す" disabled={busy || steps.length === 0 || terminalId === ""} onClick={start} />
       </div>
       {error && <ErrorNotice message={error} />}
-      {run && <RunResult run={run} />}
+      {run && <RunResult run={run} terminalName={terminals?.find((t) => t.terminal_id === run.terminal_id)?.name} />}
     </div>
   );
 }
