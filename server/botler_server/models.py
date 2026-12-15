@@ -93,6 +93,23 @@ class KeymapEntry:
 
 
 @dataclass(frozen=True)
+class ScreenKeyEntry:
+    """画面ごとの割り当て。screen の画面で、name のキーを押すときの VK 文字列。"""
+
+    screen: str
+    name: str
+    key: str
+
+
+@dataclass(frozen=True)
+class KeymapData:
+    """KeymapReader が返す、名前ごとのキーマップと、画面ごとの割り当て。"""
+
+    keymap: list[KeymapEntry]
+    screen_keymap: list[ScreenKeyEntry]
+
+
+@dataclass(frozen=True)
 class Terminal:
     """service・repository が持つ端末。token を含むので、そのまま api の外へ返さない。"""
 
@@ -103,6 +120,7 @@ class Terminal:
     app_settings_dir: str = ""
     keymap: tuple[KeymapEntry, ...] = ()
     keymap_error: str | None = None
+    screen_keymap: tuple[ScreenKeyEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,6 +159,13 @@ class KeymapEntryView:
 
 
 @dataclass(frozen=True)
+class ScreenKeyEntryView:
+    screen: str
+    name: str
+    key: str
+
+
+@dataclass(frozen=True)
 class TerminalDetailView:
     """取得（1 台）で返す端末。キーマップを含む。token は返さない。"""
 
@@ -150,6 +175,7 @@ class TerminalDetailView:
     app_settings_dir: str
     keymap: list[KeymapEntryView]
     keymap_error: str | None
+    screen_keymap: list[ScreenKeyEntryView]
 
 
 @dataclass(frozen=True)

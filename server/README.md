@@ -64,6 +64,8 @@ token は、登録・更新で受けるだけで、一覧・取得では返さ�
 - 設定の読み取りはアプリごとに差し替えられる（service は `KeymapReader` を受け取り、`main.py` が mockapp 用の `MockappKeymapReader` を渡す）
 - mockapp 用：`<app_settings_dir>\footer.csv` を読む。ファイルがなければ既定の内容。形式と不正な行の扱いは `mockapp/README.md` の「footer.csv（フッターのボタン）」のとおり。キー名は `button` 列で、`F2` → `VK_F2`、`Shift+F5` → `VK_SHIFT+VK_F5` にする
 - 画面をまたいで同じボタン名に違うキーが割り当てられていれば、その名前は重なり（`conflict` が真、`key` は `null`）。同じキーなら重なりではない
+- 名前ごとのキーマップとは別に、画面ごとの割り当て（画面, キー名 → VK 文字列）も持つ（`screen_keymap`）。mockapp では `footer.csv` の `screen` 列が画面。画面の順は `footer.csv` の画面の順（list・new・edit・settings）で、画面の中は行の順。重なりの名前も、`screen` を指定すれば押せる
+- 保存の形（`keymap_json`）を変えたので、古い sqlite は作り直す
 - `app_settings_dir` が空なら、キーマップは空。読めない（フォルダーがない・権限がない・UTF-8 でないなど）ときも、登録・更新は成功させ、キーマップは空にして、理由を `keymap_error` に保存する
 
 ## Agent の設定との組み合わせ
@@ -87,11 +89,11 @@ token は、登録・更新で受けるだけで、一覧・取得では返さ�
 ## API
 
 - `POST /api/terminals`：`{"name", "agent_url", "token"}`（必須）と `app_settings_dir`（省略可）。`201` で `{"terminal_id", "name", "agent_url", "app_settings_dir"}`。name が重なると 409 `conflict`
-- `GET /api/terminals`：`{"terminals": [...]}`（name 順）。`GET /api/terminals/<terminal_id>`：1 台。知らない ID は 404。どちらも token は返さない。1 台の取得だけ、`keymap`（`[{"name", "key"（VK 文字列か null）, "conflict"}]`）と `keymap_error`（文字列か null）も返す
+- `GET /api/terminals`：`{"terminals": [...]}`（name 順）。`GET /api/terminals/<terminal_id>`：1 台。知らない ID は 404。どちらも token は返さない。1 台の取得だけ、`keymap`（`[{"name", "key"（VK 文字列か null）, "conflict"}]`）と `keymap_error`（文字列か null）、`screen_keymap`（`[{"screen", "name", "key"（VK 文字列）}]`。画面の順・画面の中は行の順）も返す
 - `PUT /api/terminals/<terminal_id>`：`name`・`agent_url`・`token`・`app_settings_dir` のうち渡した項目だけ変える（1 つは要る）。`200` で更新後の端末。name が重なると 409、知らない ID は 404
 - `DELETE /api/terminals/<terminal_id>`：`204`。知らない ID は 404。流している run は、始めたときの agent_url・token で続ける
 - `POST /api/runs`：`{"terminal_id": "t-...", "steps": [{"tool": "click", "arguments": {"x": 1, "y": 2}}, ...]}`。tool は click・press_key・focus_window・wait（`ms` は 0〜60000。Server が待つ）・click_button。STEP は 1〜100 個。`terminal_id` は必須で、その端末の `agent_url`・`token` で Agent に送る（`click_button` の screenshot・click も同じ端末）。知らない `terminal_id` は 404。流し始めて `202 {"run_id": "..."}`
-- STEP `press_key`：`arguments.key`（VK 文字列。例 `VK_F2`、`VK_SHIFT+VK_F5`）か `arguments.name`（キー名）のどちらか一方が必須（両方・どちらもなしは 400）。`name` は、受け付けるとき（202 を返す前）にその端末のキーマップで VK 文字列に置き換え、Agent には `key` で送る（run の STEP の `arguments` も `key` になる）。キーマップにない名前と、重なりの名前は 400 で、理由を message に書く
+- STEP `press_key`：`arguments.key`（VK 文字列。例 `VK_F2`、`VK_SHIFT+VK_F5`）か `arguments.name`（キー名）のどちらか一方が必須（両方・どちらもなしは 400）。`name` は、受け付けるとき（202 を返す前）にその端末のキーマップで VK 文字列に置き換え、Agent には `key` で送る（run の STEP の `arguments` も `key` になる）。キーマップにない名前と、重なりの名前（`screen` なし）は 400 で、理由を message に書く（重なりは「`arguments.screen` で画面を指定する」と促す）。`arguments.screen`（文字列。省略可）は `name` と一緒にだけ送れる（`key` との組み合わせ・空文字・文字列でないものは 400）。付けると、その画面の割り当てで VK 文字列に置き換える（重なりの名前も押せる）。その画面がない・その画面にその名前がないときは 400。Agent には `screen`・`name` を落として `key` だけで送る
 - STEP `click_button`：画面からボタン名の文字を見つけて、その真ん中を押す。Agent の `screenshot` で画面を撮り、ボタン名から描いたひな形を照らし、`click` で押す（Agent は変えない）。Windows の Server が文字を描くので、フォントは Server の機械に要る
   - `name`（必須）：ボタンの文字
   - `region`（省略可）：`{"x", "y", "width", "height"}`。メインの画面の左上を原点とする物理ピクセル（`click` と同じ）。ここだけを探す。省略すると撮った画面全体（逃げ道。広いほど遅く、同じ文字が別の所にあると取り違える）

@@ -67,6 +67,13 @@ def _check_arguments(n: int, tool: str, args: dict[str, Any]) -> None:
                 raise InvalidRequestError(f"{where}: click の arguments.{k} は整数で必須")
     elif tool == "press_key":
         has_key, has_name = "key" in args, "name" in args
+        if "screen" in args:
+            if not has_name or has_key:
+                raise InvalidRequestError(
+                    f"{where}: press_key の arguments.screen は name（キー名）と一緒にだけ送る"
+                )
+            if not isinstance(args["screen"], str) or not args["screen"]:
+                raise InvalidRequestError(f"{where}: press_key の arguments.screen は文字列で必須")
         if has_key == has_name:
             raise InvalidRequestError(
                 f"{where}: press_key の arguments は key（VK 文字列）か name（キー名）の"

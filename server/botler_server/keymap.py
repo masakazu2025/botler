@@ -2,14 +2,16 @@
 
 from typing import Protocol
 
-from .models import KeymapEntry
+from .models import KeymapData, KeymapEntry
 
 
 class KeymapReader(Protocol):
-    def read(self, app_settings_dir: str) -> list[KeymapEntry]:
+    def read(self, app_settings_dir: str) -> KeymapData:
         """アプリの設定フォルダーから、キー名と VK 文字列の対応を読む。
 
-        読めなければ KeymapReadError。重なり（同じ名前に違うキー）の印までつけて返す。
+        読めなければ KeymapReadError。
+        名前ごとのキーマップは、重なり（同じ名前に違うキー）の印までつけて返す。
+        画面ごとの割り当ては、画面の順・画面の中は行の順で返す。
         """
 
 

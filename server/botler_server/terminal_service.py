@@ -7,8 +7,9 @@ from .errors import ConflictError, DuplicateNameError, KeymapReadError, NotFound
 from .keymap import KeymapReader
 from .models import (
     CreateTerminalRequest,
-    KeymapEntry,
+    KeymapData,
     KeymapEntryView,
+    ScreenKeyEntryView,
     Terminal,
     TerminalDetailView,
     TerminalListResponse,
@@ -34,6 +35,7 @@ def to_detail_view(t: Terminal) -> TerminalDetailView:
         t.app_settings_dir,
         [KeymapEntryView(e.name, e.key, e.conflict) for e in t.keymap],
         t.keymap_error,
+        [ScreenKeyEntryView(e.screen, e.name, e.key) for e in t.screen_keymap],
     )
 
 
@@ -48,14 +50,14 @@ class TerminalService:
         self._id_factory = id_factory
         self._keymap_reader = keymap_reader
 
-    def _read_keymap(self, app_settings_dir: str) -> tuple[tuple[KeymapEntry, ...], str | None]:
+    def _read_keymap(self, app_settings_dir: str) -> tuple[KeymapData, str | None]:
         """(キーマップ, 読めなかった理由)。登録・更新のときだけ作る。読めなくても失敗にしない。"""
         if not app_settings_dir or self._keymap_reader is None:
-            return (), None
+            return KeymapData([], []), None
         try:
-            return tuple(self._keymap_reader.read(app_settings_dir)), None
+            return self._keymap_reader.read(app_settings_dir), None
         except KeymapReadError as e:
-            return (), str(e)
+            return KeymapData([], []), str(e)
 
     def create(self, req: CreateTerminalRequest) -> TerminalView:
         keymap, error = self._read_keymap(req.app_settings_dir)
@@ -65,8 +67,9 @@ class TerminalService:
             req.agent_url,
             req.token,
             req.app_settings_dir,
-            keymap,
+            tuple(keymap.keymap),
             error,
+            tuple(keymap.screen_keymap),
         )
         try:
             self._repo.add(t)
@@ -100,8 +103,9 @@ class TerminalService:
             cur.agent_url if req.agent_url is None else req.agent_url,
             cur.token if req.token is None else req.token,
             app_settings_dir,
-            keymap,
+            tuple(keymap.keymap),
             error,
+            tuple(keymap.screen_keymap),
         )
         try:
             found = self._repo.update(new)

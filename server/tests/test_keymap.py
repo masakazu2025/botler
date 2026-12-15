@@ -19,7 +19,7 @@ def read(tmp_path, text: str | None, raw: bytes | None = None):
         (tmp_path / "footer.csv").write_bytes(raw)
     elif text is not None:
         (tmp_path / "footer.csv").write_text(text, encoding="utf-8")
-    return {e.name: e for e in MockappKeymapReader().read(str(tmp_path))}
+    return {e.name: e for e in MockappKeymapReader().read(str(tmp_path)).keymap}
 
 
 DEFAULT = {
@@ -245,3 +245,80 @@ def test_press_key_unknown_name_and_conflict_are_400(run_env, agent):
     r = post(run_env, {"name": "取消"})
     assert r.status_code == 400 and "重なり" in r.get_json()["error"]["message"]
     assert agent.sent == []
+
+
+# --- 画面ごとの割り当て・press_key の screen ---
+
+SCREEN_FOOTER = HEADER + "list,1,3,削除,F3\nlist,2,1,検索,Shift+F5\nedit,1,1,削除,F4\n"
+
+
+def test_reader_returns_screen_keymap(tmp_path):
+    (tmp_path / "footer.csv").write_text(SCREEN_FOOTER, encoding="utf-8")
+    data = MockappKeymapReader().read(str(tmp_path))
+    sk = [(e.screen, e.name, e.key) for e in data.screen_keymap]
+    assert sk[:3] == [
+        ("list", "削除", "VK_F3"),
+        ("list", "検索", "VK_SHIFT+VK_F5"),
+        ("new", "登録", "VK_F9"),  # 行のない画面は既定
+    ]
+    assert ("edit", "削除", "VK_F4") in sk
+
+
+def test_get_terminal_has_screen_keymap_and_persists(tc, tmp_path):
+    d = tmp_path / "app"
+    d.mkdir()
+    (d / "footer.csv").write_text(SCREEN_FOOTER, encoding="utf-8")
+    t = tc.post("/api/terminals", json=tbody(app_settings_dir=str(d))).get_json()
+    url = f"/api/terminals/{t['terminal_id']}"
+    g = tc.get(url).get_json()
+    assert g["screen_keymap"][0] == {"screen": "list", "name": "削除", "key": "VK_F3"}
+    assert {"screen": "edit", "name": "削除", "key": "VK_F4"} in g["screen_keymap"]
+    listed = tc.get("/api/terminals").get_json()["terminals"][0]
+    assert "keymap" in g and "screen_keymap" not in listed
+    (d / "footer.csv").unlink()
+    assert tc.get(url).get_json()["screen_keymap"] == g["screen_keymap"]
+
+
+@pytest.fixture
+def screen_env(terminals, make_service, tmp_path):
+    d = tmp_path / "app"
+    d.mkdir()
+    (d / "footer.csv").write_text(SCREEN_FOOTER, encoding="utf-8")
+    terminals.update(TID, UpdateTerminalRequest(app_settings_dir=str(d)))
+    return create_app(make_service(), terminals).test_client()
+
+
+def test_press_key_with_screen_resolves_conflict(screen_env, agent):
+    assert post(screen_env, {"name": "削除", "screen": "edit"}).status_code == 202
+    assert wait_until(lambda: len(agent.sent) == 1)
+    assert agent.sent[0][1:] == ("press_key", {"key": "VK_F4"})
+    assert post(screen_env, {"name": "削除", "screen": "list"}).status_code == 202
+    assert wait_until(lambda: len(agent.sent) == 2)
+    assert agent.sent[1][2] == {"key": "VK_F3"}
+
+
+def test_press_key_conflict_without_screen_asks_for_screen(screen_env, agent):
+    r = post(screen_env, {"name": "削除"})
+    assert r.status_code == 400 and "arguments.screen" in r.get_json()["error"]["message"]
+    assert agent.sent == []
+
+
+def test_press_key_unknown_screen_or_name_in_screen_is_400(screen_env, agent):
+    r = post(screen_env, {"name": "削除", "screen": "nope"})
+    assert r.status_code == 400 and "nope" in r.get_json()["error"]["message"]
+    r = post(screen_env, {"name": "新規", "screen": "edit"})
+    assert r.status_code == 400 and "新規" in r.get_json()["error"]["message"]
+    assert agent.sent == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"key": "VK_F2", "screen": "list"},
+        {"name": "削除", "screen": ""},
+        {"name": "削除", "screen": 1},
+        {"key": "VK_F2", "name": "削除", "screen": "list"},
+    ],
+)
+def test_press_key_screen_needs_name_and_string(screen_env, args):
+    assert post(screen_env, args).status_code == 400

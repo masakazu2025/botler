@@ -31,7 +31,7 @@ def test_create_and_get_without_token(tc):
     assert t["app_settings_dir"] == ""
     g = tc.get(f"/api/terminals/{t['terminal_id']}")
     assert g.status_code == 200
-    assert g.get_json() == {**t, "keymap": [], "keymap_error": None}
+    assert g.get_json() == {**t, "keymap": [], "keymap_error": None, "screen_keymap": []}
 
 
 def test_list(tc):
@@ -51,7 +51,8 @@ def test_update_changes_only_given_fields(tc):
     assert r.get_json() == {**t, "name": "n2"}
     r = tc.put(url, json={"agent_url": "http://h:1", "token": TOKEN_B})
     assert r.get_json() == {**t, "name": "n2", "agent_url": "http://h:1"}
-    assert tc.get(url).get_json() == {**r.get_json(), "keymap": [], "keymap_error": None}
+    extra = {"keymap": [], "keymap_error": None, "screen_keymap": []}
+    assert tc.get(url).get_json() == {**r.get_json(), **extra}
 
 
 def test_delete(tc):
