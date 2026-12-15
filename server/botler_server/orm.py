@@ -15,3 +15,6 @@ class TerminalRow(Base):
     name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     agent_url: Mapped[str] = mapped_column(String, nullable=False)
     token: Mapped[str] = mapped_column(String, nullable=False)
+    app_settings_dir: Mapped[str] = mapped_column(String, nullable=False, default="")
+    keymap_json: Mapped[str] = mapped_column(String, nullable=False, default="[]")
+    keymap_error: Mapped[str | None] = mapped_column(String, nullable=True)

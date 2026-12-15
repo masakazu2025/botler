@@ -31,3 +31,7 @@ class DuplicateNameError(Exception):
 
 class AgentError(Exception):
     """Agent を呼べなかった・断られた。"""
+
+
+class KeymapReadError(Exception):
+    """アプリの設定を読めなかった（フォルダーがない・権限がないなど）。"""
