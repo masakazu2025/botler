@@ -13,10 +13,27 @@ export const FIELDS: Record<ToolName, FieldDef[]> = {
     { name: "x", label: "x", numeric: true },
     { name: "y", label: "y", numeric: true },
   ],
-  press_key: [{ name: "key", label: "キー", numeric: false }],
+  // key か name のどちらか一方（fieldsOf で選ぶ）
+  press_key: [
+    { name: "key", label: "キー", numeric: false },
+    { name: "name", label: "キー名", numeric: false },
+  ],
   focus_window: [{ name: "title", label: "タイトル", numeric: false }],
   wait: [{ name: "ms", label: "ミリ秒", numeric: true }],
 };
+
+export type PressKeyBy = "key" | "name";
+
+export function pressKeyBy(d: StepDraft): PressKeyBy {
+  return d.values.name !== undefined ? "name" : "key";
+}
+
+// STEP が入れる項目。press_key は key か name のどちらか一方。
+export function fieldsOf(d: StepDraft): FieldDef[] {
+  if (d.tool !== "press_key") return FIELDS[d.tool];
+  const by = pressKeyBy(d);
+  return FIELDS.press_key.filter((f) => f.name === by);
+}
 
 export interface StepDraft {
   id: number;
@@ -32,7 +49,7 @@ export function newDraft(tool: ToolName = "click"): StepDraft {
 
 export function toSpec(d: StepDraft): StepSpec {
   const args: StepArguments = {};
-  for (const f of FIELDS[d.tool]) {
+  for (const f of fieldsOf(d)) {
     const v = d.values[f.name] ?? "";
     args[f.name] = f.numeric ? (v.trim() === "" ? 0 : Number(v)) : v;
   }
@@ -69,7 +86,14 @@ export function parseScenario(text: string): ParseResult {
     const args = item.arguments;
     if (!isRecord(args)) return { ok: false, message: `${at}：arguments がオブジェクトではありません` };
     const values: Record<string, string> = {};
-    for (const f of FIELDS[tool as ToolName]) {
+    let fields = FIELDS[tool as ToolName];
+    if (tool === "press_key") {
+      const hasKey = args.key !== undefined;
+      const hasName = args.name !== undefined;
+      if (hasKey === hasName) return { ok: false, message: `${at}：key か name のどちらか一方が要ります` };
+      fields = fields.filter((f) => f.name === (hasName ? "name" : "key"));
+    }
+    for (const f of fields) {
       const v = args[f.name];
       if (v === undefined) return { ok: false, message: `${at}：${f.name} がありません` };
       if (f.numeric) {

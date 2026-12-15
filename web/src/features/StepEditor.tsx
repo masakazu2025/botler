@@ -1,6 +1,6 @@
 import { ActionButton, SelectInput, TextInput } from "../ui";
 import type { ToolName } from "../api/types";
-import { FIELDS, TOOLS, newDraft, type StepDraft } from "./stepFields";
+import { TOOLS, fieldsOf, newDraft, pressKeyBy, type PressKeyBy, type StepDraft } from "./stepFields";
 
 interface Props {
   steps: StepDraft[];
@@ -31,7 +31,17 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
               onChange={(v) => update(i, { ...s, tool: v as ToolName, values: {} })}
             />
           </div>
-          {FIELDS[s.tool].map((f) => (
+          {s.tool === "press_key" && (
+            <div style={{ width: "6rem" }}>
+              <SelectInput
+                label={`STEP ${i + 1} の指定`}
+                value={pressKeyBy(s)}
+                options={["key", "name"]}
+                onChange={(v) => update(i, { ...s, values: (v as PressKeyBy) === "name" ? { name: "" } : {} })}
+              />
+            </div>
+          )}
+          {fieldsOf(s).map((f) => (
             <div key={f.name} style={{ width: "10rem" }}>
               <TextInput
                 label={`STEP ${i + 1} の ${f.label}`}

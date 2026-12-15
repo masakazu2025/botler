@@ -31,12 +31,26 @@ export interface TerminalView {
   terminal_id: string;
   name: string;
   agent_url: string;
+  app_settings_dir: string;
+}
+
+export interface KeymapEntry {
+  name: string;
+  key: string | null;
+  conflict: boolean;
+}
+
+// GET /api/terminals/<id> だけが返す
+export interface TerminalDetail extends TerminalView {
+  keymap: KeymapEntry[];
+  keymap_error: string | null;
 }
 
 export interface CreateTerminalRequest {
   name: string;
   agent_url: string;
   token: string;
+  app_settings_dir?: string;
 }
 
 // 渡した項目だけ変える

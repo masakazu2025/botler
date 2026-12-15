@@ -1,5 +1,5 @@
 import { request } from "./runs";
-import type { CreateTerminalRequest, TerminalView, UpdateTerminalRequest } from "./types";
+import type { CreateTerminalRequest, TerminalDetail, TerminalView, UpdateTerminalRequest } from "./types";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -7,6 +7,11 @@ export async function listTerminals(): Promise<TerminalView[]> {
   const res = await request("/api/terminals");
   const body = (await res.json()) as { terminals: TerminalView[] };
   return body.terminals;
+}
+
+export async function getTerminal(id: string): Promise<TerminalDetail> {
+  const res = await request(`/api/terminals/${encodeURIComponent(id)}`);
+  return (await res.json()) as TerminalDetail;
 }
 
 export async function createTerminal(req: CreateTerminalRequest): Promise<TerminalView> {

@@ -157,3 +157,11 @@ export function TextLink({ to, label }: { to: string; label: string }) {
 export function WarningNotice({ children }: { children: ReactNode }) {
   return <Alert variant="warning">{children}</Alert>;
 }
+
+export function TableRow({ children, tone }: { children: ReactNode; tone?: "danger" }) {
+  return <tr className={tone ? `table-${tone}` : undefined}>{children}</tr>;
+}
+
+export function MutedText({ children }: { children: ReactNode }) {
+  return <p className="text-muted">{children}</p>;
+}

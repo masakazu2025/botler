@@ -1,4 +1,4 @@
-import { parseScenario } from "./stepFields";
+import { newDraft, parseScenario, toSpec } from "./stepFields";
 
 const click = { tool: "click", arguments: { x: 1, y: 2 } };
 
@@ -28,5 +28,27 @@ describe("parseScenario", () => {
   ])("悪い形 %s", (text, msg) => {
     const r = parseScenario(text);
     expect(!r.ok && r.message).toContain(msg);
+  });
+});
+
+describe("press_key の key と name", () => {
+  it("name で書ける", () => {
+    const d = { ...newDraft("press_key"), values: { name: "編集" } };
+    expect(toSpec(d)).toEqual({ tool: "press_key", arguments: { name: "編集" } });
+  });
+
+  it("既定は key", () => {
+    const d = { ...newDraft("press_key"), values: { key: "VK_F2" } };
+    expect(toSpec(d)).toEqual({ tool: "press_key", arguments: { key: "VK_F2" } });
+  });
+
+  it("シナリオの name を読む", () => {
+    const r = parseScenario(JSON.stringify([{ tool: "press_key", arguments: { name: "編集" } }]));
+    expect(r.ok && r.steps[0].values).toEqual({ name: "編集" });
+  });
+
+  it.each([[{}], [{ key: "VK_F2", name: "編集" }]])("key か name の一方でないと断る %j", (args) => {
+    const r = parseScenario(JSON.stringify([{ tool: "press_key", arguments: args }]));
+    expect(!r.ok && r.message).toContain("どちらか一方");
   });
 });
