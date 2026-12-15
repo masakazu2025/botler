@@ -17,6 +17,8 @@ export const FIELDS: Record<ToolName, FieldDef[]> = {
   press_key: [
     { name: "key", label: "キー", numeric: false },
     { name: "name", label: "キー名", numeric: false },
+    // name のときだけ。省略できる
+    { name: "screen", label: "画面", numeric: false },
   ],
   focus_window: [{ name: "title", label: "タイトル", numeric: false }],
   wait: [{ name: "ms", label: "ミリ秒", numeric: true }],
@@ -32,7 +34,12 @@ export function pressKeyBy(d: StepDraft): PressKeyBy {
 export function fieldsOf(d: StepDraft): FieldDef[] {
   if (d.tool !== "press_key") return FIELDS[d.tool];
   const by = pressKeyBy(d);
-  return FIELDS.press_key.filter((f) => f.name === by);
+  return FIELDS.press_key.filter((f) => f.name === by || (by === "name" && f.name === "screen"));
+}
+
+// 空でも STEP に入れてよい項目
+export function isOptional(f: FieldDef): boolean {
+  return f.name === "screen";
 }
 
 export interface StepDraft {
@@ -51,6 +58,7 @@ export function toSpec(d: StepDraft): StepSpec {
   const args: StepArguments = {};
   for (const f of fieldsOf(d)) {
     const v = d.values[f.name] ?? "";
+    if (isOptional(f) && v === "") continue;
     args[f.name] = f.numeric ? (v.trim() === "" ? 0 : Number(v)) : v;
   }
   return { tool: d.tool, arguments: args };
@@ -91,10 +99,12 @@ export function parseScenario(text: string): ParseResult {
       const hasKey = args.key !== undefined;
       const hasName = args.name !== undefined;
       if (hasKey === hasName) return { ok: false, message: `${at}：key か name のどちらか一方が要ります` };
-      fields = fields.filter((f) => f.name === (hasName ? "name" : "key"));
+      fields = fields.filter((f) => f.name === (hasName ? "name" : "key") || (hasName && f.name === "screen"));
+      if (hasKey && args.screen !== undefined) return { ok: false, message: `${at}：screen は name と一緒にだけ使えます` };
     }
     for (const f of fields) {
       const v = args[f.name];
+      if (v === undefined && isOptional(f)) continue;
       if (v === undefined) return { ok: false, message: `${at}：${f.name} がありません` };
       if (f.numeric) {
         if (typeof v !== "number" || !Number.isFinite(v)) {

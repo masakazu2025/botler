@@ -47,6 +47,26 @@ describe("press_key の key と name", () => {
     expect(r.ok && r.steps[0].values).toEqual({ name: "編集" });
   });
 
+  it("name に画面を入れると arguments に screen が入る", () => {
+    const d = { ...newDraft("press_key"), values: { name: "新規", screen: "list" } };
+    expect(toSpec(d)).toEqual({ tool: "press_key", arguments: { name: "新規", screen: "list" } });
+  });
+
+  it("画面が空なら screen を入れない", () => {
+    const d = { ...newDraft("press_key"), values: { name: "新規", screen: "" } };
+    expect(toSpec(d)).toEqual({ tool: "press_key", arguments: { name: "新規" } });
+  });
+
+  it("読み込んだシナリオの screen が戻る", () => {
+    const r = parseScenario(JSON.stringify([{ tool: "press_key", arguments: { name: "新規", screen: "list" } }]));
+    expect(r.ok && r.steps[0].values).toEqual({ name: "新規", screen: "list" });
+  });
+
+  it("key と screen の組み合わせは断る", () => {
+    const r = parseScenario(JSON.stringify([{ tool: "press_key", arguments: { key: "VK_F1", screen: "list" } }]));
+    expect(!r.ok && r.message).toContain("screen");
+  });
+
   it.each([[{}], [{ key: "VK_F2", name: "編集" }]])("key か name の一方でないと断る %j", (args) => {
     const r = parseScenario(JSON.stringify([{ tool: "press_key", arguments: args }]));
     expect(!r.ok && r.message).toContain("どちらか一方");
