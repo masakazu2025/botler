@@ -51,12 +51,17 @@ export function KeymapView({ terminalId, terminalName, rev, onReimport, onClose 
 
 function Keymap({ detail }: { detail: TerminalDetail }) {
   const { keymap, keymap_error: err } = detail;
+  const screens = [...new Set(detail.screen_keymap.map((k) => k.screen))];
   const conflicts = keymap.filter((k) => k.conflict).length;
   return (
     <>
       {err && <WarningNotice>キーマップを読めなかった：{err}</WarningNotice>}
       {!err && keymap.length === 0 && <MutedText>キーマップが空（設定フォルダーが未設定）</MutedText>}
-      {conflicts > 0 && <WarningNotice>名前が重なっているキーが {conflicts} 件ある。重なった名前は流せない。</WarningNotice>}
+      {conflicts > 0 && (
+        <WarningNotice>
+          名前が重なっているキーが {conflicts} 件ある。重なった名前は、press_key で「画面」を指定して押す。画面を指定しないと流せない。
+        </WarningNotice>
+      )}
       {keymap.length > 0 && (
         <DataTable>
           <thead>
@@ -77,6 +82,29 @@ function Keymap({ detail }: { detail: TerminalDetail }) {
           </tbody>
         </DataTable>
       )}
+      {screens.map((screen) => (
+        <div key={screen} aria-label={`画面：${screen}`}>
+          <h3 className="h6 mt-3">画面：{screen}</h3>
+          <DataTable>
+            <thead>
+              <tr>
+                <th>キー名</th>
+                <th>キー（VK）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.screen_keymap
+                .filter((k) => k.screen === screen)
+                .map((k) => (
+                  <TableRow key={k.name}>
+                    <td>{k.name}</td>
+                    <td>{k.key ?? "—"}</td>
+                  </TableRow>
+                ))}
+            </tbody>
+          </DataTable>
+        </div>
+      ))}
     </>
   );
 }

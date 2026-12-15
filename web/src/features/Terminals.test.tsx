@@ -141,7 +141,7 @@ describe("端末の画面", () => {
   });
 
   describe("キーマップ", () => {
-    const detail = (extra: object) => json({ ...T1, keymap: [], keymap_error: null, ...extra });
+    const detail = (extra: object) => json({ ...T1, keymap: [], screen_keymap: [], keymap_error: null, ...extra });
 
     it("表で見せ、重なりは目立たせてキーを — にする", async () => {
       const user = userEvent.setup();
@@ -163,6 +163,27 @@ describe("端末の画面", () => {
       expect(row).toHaveTextContent("重なり");
       expect(row).toHaveClass("table-danger");
       expect(screen.getByText("編集", { selector: "td" }).closest("tr")).not.toHaveClass("table-danger");
+    });
+
+    it("画面ごとの割り当てを画面ごとに見せる", async () => {
+      const user = userEvent.setup();
+      f().mockResolvedValueOnce(json({ terminals: [T1] })).mockResolvedValueOnce(
+        detail({
+          keymap: [{ name: "新規", key: null, conflict: true }],
+          screen_keymap: [
+            { screen: "list", name: "新規", key: "VK_F1" },
+            { screen: "edit", name: "新規", key: "VK_F5" },
+          ],
+        }),
+      );
+      render(<Terminals />);
+      await screen.findByText("検証機");
+      await user.click(screen.getByRole("button", { name: "キーマップ" }));
+      const list = await screen.findByLabelText("画面：list");
+      expect(list).toHaveTextContent("VK_F1");
+      expect(list).not.toHaveTextContent("VK_F5");
+      expect(screen.getByLabelText("画面：edit")).toHaveTextContent("VK_F5");
+      expect(screen.getByText(/画面」を指定して押す/)).toBeInTheDocument();
     });
 
     it("keymap_error を警告に出す", async () => {

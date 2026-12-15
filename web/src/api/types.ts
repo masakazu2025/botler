@@ -40,9 +40,16 @@ export interface KeymapEntry {
   conflict: boolean;
 }
 
+export interface ScreenKeymapEntry {
+  screen: string;
+  name: string;
+  key: string | null;
+}
+
 // GET /api/terminals/<id> だけが返す
 export interface TerminalDetail extends TerminalView {
   keymap: KeymapEntry[];
+  screen_keymap: ScreenKeymapEntry[];
   keymap_error: string | null;
 }
 
