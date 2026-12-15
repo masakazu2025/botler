@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .errors import DuplicateNameError
-from .models import KeymapEntry, Terminal
+from .models import KeymapEntry, ScreenKeyEntry, Terminal
 from .orm import Base, TerminalRow
 
 
@@ -35,8 +35,10 @@ def create_sqlite_engine(db_path: str) -> Engine:
 
 
 def _to_terminal(row: TerminalRow) -> Terminal:
-    keymap = tuple(
-        KeymapEntry(d["name"], d["key"], d["conflict"]) for d in json.loads(row.keymap_json)
+    data = json.loads(row.keymap_json)
+    keymap = tuple(KeymapEntry(d["name"], d["key"], d["conflict"]) for d in data["keymap"])
+    screen_keymap = tuple(
+        ScreenKeyEntry(d["screen"], d["name"], d["key"]) for d in data["screen_keymap"]
     )
     return Terminal(
         row.terminal_id,
@@ -46,12 +48,20 @@ def _to_terminal(row: TerminalRow) -> Terminal:
         row.app_settings_dir,
         keymap,
         row.keymap_error,
+        screen_keymap,
     )
 
 
 def _keymap_json(terminal: Terminal) -> str:
     return json.dumps(
-        [{"name": e.name, "key": e.key, "conflict": e.conflict} for e in terminal.keymap],
+        {
+            "keymap": [
+                {"name": e.name, "key": e.key, "conflict": e.conflict} for e in terminal.keymap
+            ],
+            "screen_keymap": [
+                {"screen": e.screen, "name": e.name, "key": e.key} for e in terminal.screen_keymap
+            ],
+        },
         ensure_ascii=False,
     )
 

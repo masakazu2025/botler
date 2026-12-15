@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 
 from .errors import KeymapReadError
-from .keymap import build_keymap
-from .models import KeymapEntry
+from .keymap import build_keymap, to_vk
+from .models import KeymapData, ScreenKeyEntry
 
 HEADER = ["screen", "row", "slot", "button", "key"]
 SCREEN_BUTTONS: dict[str, tuple[str, ...]] = {
@@ -72,7 +72,7 @@ def parse_footer(text: str) -> dict[str, list[Row]]:
 
 
 class MockappKeymapReader:
-    def read(self, app_settings_dir: str) -> list[KeymapEntry]:
+    def read(self, app_settings_dir: str) -> KeymapData:
         base = Path(app_settings_dir)
         try:
             if not base.is_dir():
@@ -88,4 +88,9 @@ class MockappKeymapReader:
             raise KeymapReadError(f"footer.csv が UTF-8 でない: {e}") from e
         per = parse_footer(text)
         pairs = [(row[2], row[3]) for rows in per.values() for row in rows]
-        return build_keymap(pairs)
+        screen_keymap = [
+            ScreenKeyEntry(screen, row[2], to_vk(row[3]))
+            for screen, rows in per.items()
+            for row in rows
+        ]
+        return KeymapData(build_keymap(pairs), screen_keymap)

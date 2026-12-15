@@ -96,13 +96,30 @@ class RunService:
         if step.tool != "press_key" or "name" not in step.arguments:
             return step
         name = step.arguments["name"]
-        entry = next((e for e in terminal.keymap if e.name == name), None)
         where = f"steps[{n}]: press_key の name {name!r}"
+        screen = step.arguments.get("screen")
+        if screen is not None:
+            screens = {e.screen for e in terminal.screen_keymap}
+            if screen not in screens:
+                raise InvalidRequestError(
+                    f"steps[{n}]: press_key の screen {screen!r} は端末 {terminal.name} の"
+                    "キーマップにない"
+                )
+            hit = next(
+                (e for e in terminal.screen_keymap if e.screen == screen and e.name == name), None
+            )
+            if hit is None:
+                raise InvalidRequestError(
+                    f"{where} は端末 {terminal.name} の画面 {screen!r} のキーマップにない"
+                )
+            return StepSpec(step.tool, {"key": hit.key})
+        entry = next((e for e in terminal.keymap if e.name == name), None)
         if entry is None:
             raise InvalidRequestError(f"{where} は端末 {terminal.name} のキーマップにない")
         if entry.conflict or entry.key is None:
             raise InvalidRequestError(
-                f"{where} は画面によって違うキーが割り当てられている（重なり）ので押せない"
+                f"{where} は画面をまたいで割り当てが違う（重なり）。"
+                "arguments.screen で画面を指定する"
             )
         return StepSpec(step.tool, {"key": entry.key})
 
