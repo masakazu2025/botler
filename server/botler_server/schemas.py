@@ -66,8 +66,15 @@ def _check_arguments(n: int, tool: str, args: dict[str, Any]) -> None:
             if not _is_int(args.get(k)):
                 raise InvalidRequestError(f"{where}: click の arguments.{k} は整数で必須")
     elif tool == "press_key":
-        if not isinstance(args.get("key"), str) or not args["key"]:
-            raise InvalidRequestError(f"{where}: press_key の arguments.key は文字列で必須")
+        has_key, has_name = "key" in args, "name" in args
+        if has_key == has_name:
+            raise InvalidRequestError(
+                f"{where}: press_key の arguments は key（VK 文字列）か name（キー名）の"
+                "どちらか一方を送る"
+            )
+        field = "key" if has_key else "name"
+        if not isinstance(args[field], str) or not args[field]:
+            raise InvalidRequestError(f"{where}: press_key の arguments.{field} は文字列で必須")
     elif tool == "focus_window":
         if not isinstance(args.get("title"), str) or not args["title"]:
             raise InvalidRequestError(f"{where}: focus_window の arguments.title は文字列で必須")
@@ -97,6 +104,12 @@ def _check_token(v: Any) -> str:
     return v
 
 
+def _check_app_settings_dir(v: Any) -> str:
+    if not isinstance(v, str):
+        raise InvalidRequestError("app_settings_dir は文字列（空でもよい）")
+    return v
+
+
 def parse_create_terminal(body: Any) -> CreateTerminalRequest:
     if not isinstance(body, dict):
         raise InvalidRequestError("本文は JSON のオブジェクトで送る")
@@ -104,19 +117,23 @@ def parse_create_terminal(body: Any) -> CreateTerminalRequest:
         if k not in body:
             raise InvalidRequestError(f"{k} は必須")
     return CreateTerminalRequest(
-        _check_name(body["name"]), _check_agent_url(body["agent_url"]), _check_token(body["token"])
+        _check_name(body["name"]),
+        _check_agent_url(body["agent_url"]),
+        _check_token(body["token"]),
+        _check_app_settings_dir(body.get("app_settings_dir", "")),
     )
 
 
 def parse_update_terminal(body: Any) -> UpdateTerminalRequest:
     if not isinstance(body, dict):
         raise InvalidRequestError("本文は JSON のオブジェクトで送る")
-    if not any(k in body for k in ("name", "agent_url", "token")):
-        raise InvalidRequestError("name・agent_url・token のどれかを送る")
+    if not any(k in body for k in ("name", "agent_url", "token", "app_settings_dir")):
+        raise InvalidRequestError("name・agent_url・token・app_settings_dir のどれかを送る")
     return UpdateTerminalRequest(
         _check_name(body["name"]) if "name" in body else None,
         _check_agent_url(body["agent_url"]) if "agent_url" in body else None,
         _check_token(body["token"]) if "token" in body else None,
+        _check_app_settings_dir(body["app_settings_dir"]) if "app_settings_dir" in body else None,
     )
 
 

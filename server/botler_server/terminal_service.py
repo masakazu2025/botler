@@ -3,10 +3,14 @@
 import uuid
 from collections.abc import Callable
 
-from .errors import ConflictError, DuplicateNameError, NotFoundError
+from .errors import ConflictError, DuplicateNameError, KeymapReadError, NotFoundError
+from .keymap import KeymapReader
 from .models import (
     CreateTerminalRequest,
+    KeymapEntry,
+    KeymapEntryView,
     Terminal,
+    TerminalDetailView,
     TerminalListResponse,
     TerminalView,
     UpdateTerminalRequest,
@@ -19,7 +23,18 @@ def new_terminal_id() -> str:
 
 
 def to_view(t: Terminal) -> TerminalView:
-    return TerminalView(t.terminal_id, t.name, t.agent_url)
+    return TerminalView(t.terminal_id, t.name, t.agent_url, t.app_settings_dir)
+
+
+def to_detail_view(t: Terminal) -> TerminalDetailView:
+    return TerminalDetailView(
+        t.terminal_id,
+        t.name,
+        t.agent_url,
+        t.app_settings_dir,
+        [KeymapEntryView(e.name, e.key, e.conflict) for e in t.keymap],
+        t.keymap_error,
+    )
 
 
 class TerminalService:
@@ -27,12 +42,32 @@ class TerminalService:
         self,
         repository: TerminalRepository,
         id_factory: Callable[[], str] = new_terminal_id,
+        keymap_reader: KeymapReader | None = None,
     ) -> None:
         self._repo = repository
         self._id_factory = id_factory
+        self._keymap_reader = keymap_reader
+
+    def _read_keymap(self, app_settings_dir: str) -> tuple[tuple[KeymapEntry, ...], str | None]:
+        """(キーマップ, 読めなかった理由)。登録・更新のときだけ作る。読めなくても失敗にしない。"""
+        if not app_settings_dir or self._keymap_reader is None:
+            return (), None
+        try:
+            return tuple(self._keymap_reader.read(app_settings_dir)), None
+        except KeymapReadError as e:
+            return (), str(e)
 
     def create(self, req: CreateTerminalRequest) -> TerminalView:
-        t = Terminal(self._id_factory(), req.name, req.agent_url, req.token)
+        keymap, error = self._read_keymap(req.app_settings_dir)
+        t = Terminal(
+            self._id_factory(),
+            req.name,
+            req.agent_url,
+            req.token,
+            req.app_settings_dir,
+            keymap,
+            error,
+        )
         try:
             self._repo.add(t)
         except DuplicateNameError as e:
@@ -42,8 +77,8 @@ class TerminalService:
     def list_all(self) -> TerminalListResponse:
         return TerminalListResponse([to_view(t) for t in self._repo.list_all()])
 
-    def get(self, terminal_id: str) -> TerminalView:
-        return to_view(self.get_terminal(terminal_id))
+    def get(self, terminal_id: str) -> TerminalDetailView:
+        return to_detail_view(self.get_terminal(terminal_id))
 
     def get_terminal(self, terminal_id: str) -> Terminal:
         """token を含む端末。service の中（run）で使う。"""
@@ -54,11 +89,19 @@ class TerminalService:
 
     def update(self, terminal_id: str, req: UpdateTerminalRequest) -> TerminalView:
         cur = self.get_terminal(terminal_id)
+        # 更新のたびにキーマップを作り直す（設定ファイルを直したあとに取り込める）
+        app_settings_dir = (
+            cur.app_settings_dir if req.app_settings_dir is None else req.app_settings_dir
+        )
+        keymap, error = self._read_keymap(app_settings_dir)
         new = Terminal(
             terminal_id,
             cur.name if req.name is None else req.name,
             cur.agent_url if req.agent_url is None else req.agent_url,
             cur.token if req.token is None else req.token,
+            app_settings_dir,
+            keymap,
+            error,
         )
         try:
             found = self._repo.update(new)

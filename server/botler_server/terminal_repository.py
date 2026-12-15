@@ -3,6 +3,7 @@
 今は sqlite（SQLAlchemy 経由）。SQLAlchemy を使うのはここだけ。
 """
 
+import json
 from typing import Protocol
 
 from sqlalchemy import Engine, create_engine, select
@@ -10,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .errors import DuplicateNameError
-from .models import Terminal
+from .models import KeymapEntry, Terminal
 from .orm import Base, TerminalRow
 
 
@@ -34,7 +35,25 @@ def create_sqlite_engine(db_path: str) -> Engine:
 
 
 def _to_terminal(row: TerminalRow) -> Terminal:
-    return Terminal(row.terminal_id, row.name, row.agent_url, row.token)
+    keymap = tuple(
+        KeymapEntry(d["name"], d["key"], d["conflict"]) for d in json.loads(row.keymap_json)
+    )
+    return Terminal(
+        row.terminal_id,
+        row.name,
+        row.agent_url,
+        row.token,
+        row.app_settings_dir,
+        keymap,
+        row.keymap_error,
+    )
+
+
+def _keymap_json(terminal: Terminal) -> str:
+    return json.dumps(
+        [{"name": e.name, "key": e.key, "conflict": e.conflict} for e in terminal.keymap],
+        ensure_ascii=False,
+    )
 
 
 class SqlTerminalRepository:
@@ -57,6 +76,9 @@ class SqlTerminalRepository:
                     name=terminal.name,
                     agent_url=terminal.agent_url,
                     token=terminal.token,
+                    app_settings_dir=terminal.app_settings_dir,
+                    keymap_json=_keymap_json(terminal),
+                    keymap_error=terminal.keymap_error,
                 )
             )
             self._commit(s)
@@ -79,6 +101,9 @@ class SqlTerminalRepository:
             row.name = terminal.name
             row.agent_url = terminal.agent_url
             row.token = terminal.token
+            row.app_settings_dir = terminal.app_settings_dir
+            row.keymap_json = _keymap_json(terminal)
+            row.keymap_error = terminal.keymap_error
             self._commit(s)
             return True
 

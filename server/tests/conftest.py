@@ -5,6 +5,7 @@ import pytest
 
 from botler_server.api import create_app
 from botler_server.errors import AgentError
+from botler_server.mockapp_keymap import MockappKeymapReader
 from botler_server.models import CreateTerminalRequest, ResultMessage, Terminal
 from botler_server.repository import InMemoryRunRepository
 from botler_server.service import RunService
@@ -81,7 +82,7 @@ def agent():
 def terminals(tmp_path):
     ids = iter(f"t-{i}" for i in range(1, 1000))
     repo = SqlTerminalRepository(create_sqlite_engine(str(tmp_path / "botler.db")))
-    svc = TerminalService(repo, id_factory=lambda: next(ids))
+    svc = TerminalService(repo, id_factory=lambda: next(ids), keymap_reader=MockappKeymapReader())
     svc.create(CreateTerminalRequest("term-a", AGENT_URL, TOKEN))  # TID
     return svc
 

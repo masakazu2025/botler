@@ -12,7 +12,7 @@ from typing import Any, Protocol
 from .button_finder import ButtonFinder
 from .click_button import ButtonClicker, CallAgent, FontMemo
 from .config import ClickButtonConfig
-from .errors import AgentError, NotFoundError, UnauthorizedError
+from .errors import AgentError, InvalidRequestError, NotFoundError, UnauthorizedError
 from .models import (
     TOOL_CLICK_BUTTON,
     TOOL_WAIT,
@@ -22,6 +22,7 @@ from .models import (
     RunRecord,
     RunView,
     StepRecord,
+    StepSpec,
     StepView,
     Terminal,
 )
@@ -79,14 +80,31 @@ class RunService:
 
     def start_run(self, req: CreateRunRequest) -> CreateRunResponse:
         terminal = self._terminals.get_terminal(req.terminal_id)  # なければ NotFoundError
+        specs = [self._resolve_key_name(i, s, terminal) for i, s in enumerate(req.steps, start=1)]
         run_id = self._id_factory()
         steps = [
             StepRecord(i, f"{run_id}-{i:02d}", s.tool, s.arguments)
-            for i, s in enumerate(req.steps, start=1)
+            for i, s in enumerate(specs, start=1)
         ]
         self._repo.add(RunRecord(run_id, "running", terminal.terminal_id, steps))
         self._spawn(lambda: self._execute(run_id, terminal))
         return CreateRunResponse(run_id)
+
+    @staticmethod
+    def _resolve_key_name(n: int, step: StepSpec, terminal: Terminal) -> StepSpec:
+        """press_key の name（キー名）を、その端末のキーマップで VK 文字列（key）に置き換える。"""
+        if step.tool != "press_key" or "name" not in step.arguments:
+            return step
+        name = step.arguments["name"]
+        entry = next((e for e in terminal.keymap if e.name == name), None)
+        where = f"steps[{n}]: press_key の name {name!r}"
+        if entry is None:
+            raise InvalidRequestError(f"{where} は端末 {terminal.name} のキーマップにない")
+        if entry.conflict or entry.key is None:
+            raise InvalidRequestError(
+                f"{where} は画面によって違うキーが割り当てられている（重なり）ので押せない"
+            )
+        return StepSpec(step.tool, {"key": entry.key})
 
     def get_run(self, run_id: str) -> RunView:
         run = self._repo.get(run_id)

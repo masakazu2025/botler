@@ -8,6 +8,7 @@ from .api import create_app
 from .button_finder import ButtonFinder
 from .config import ConfigError, load_config
 from .gdi_text import gdi_render
+from .mockapp_keymap import MockappKeymapReader
 from .repository import InMemoryRunRepository
 from .service import RunService
 from .terminal_repository import SqlTerminalRepository, create_sqlite_engine
@@ -25,7 +26,10 @@ def main(argv: list[str]) -> int:
         return 2
     logging.basicConfig(level=logging.INFO, format="botler server: %(message)s")
     cb = cfg.click_button
-    terminals = TerminalService(SqlTerminalRepository(create_sqlite_engine(cfg.db_path)))
+    terminals = TerminalService(
+        SqlTerminalRepository(create_sqlite_engine(cfg.db_path)),
+        keymap_reader=MockappKeymapReader(),
+    )
     service = RunService(
         InMemoryRunRepository(),
         terminals,

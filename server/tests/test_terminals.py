@@ -28,8 +28,10 @@ def test_create_and_get_without_token(tc):
     assert t["terminal_id"] and t["name"] == "n1"
     assert t["agent_url"] == "http://10.0.0.5:8750"  # 末尾の / は落とす
     assert "token" not in t
+    assert t["app_settings_dir"] == ""
     g = tc.get(f"/api/terminals/{t['terminal_id']}")
-    assert g.status_code == 200 and g.get_json() == t
+    assert g.status_code == 200
+    assert g.get_json() == {**t, "keymap": [], "keymap_error": None}
 
 
 def test_list(tc):
@@ -49,7 +51,7 @@ def test_update_changes_only_given_fields(tc):
     assert r.get_json() == {**t, "name": "n2"}
     r = tc.put(url, json={"agent_url": "http://h:1", "token": TOKEN_B})
     assert r.get_json() == {**t, "name": "n2", "agent_url": "http://h:1"}
-    assert tc.get(url).get_json() == r.get_json()
+    assert tc.get(url).get_json() == {**r.get_json(), "keymap": [], "keymap_error": None}
 
 
 def test_delete(tc):
@@ -127,6 +129,11 @@ def test_terminals_survive_a_new_server(tmp_path):
     engine.dispose()
 
     second = TerminalService(SqlTerminalRepository(create_sqlite_engine(path)))
-    assert second.get(made.terminal_id) == made
+    got = second.get(made.terminal_id)
+    assert (got.terminal_id, got.name, got.agent_url) == (
+        made.terminal_id,
+        made.name,
+        made.agent_url,
+    )
     assert second.list_all().terminals == [made]
     assert second.get_terminal(made.terminal_id).token == TOKEN_A  # token も残る

@@ -81,6 +81,18 @@ class RunRecord:
 
 # 端末（業務アプリが動き、Agent が入っている機械）
 @dataclass(frozen=True)
+class KeymapEntry:
+    """キー名（ボタン名）と、押すキー（Agent の press_key が受ける VK 文字列）。
+
+    conflict が真のときは、画面をまたいで違うキーが割り当てられた名前で、key は持たない。
+    """
+
+    name: str
+    key: str | None
+    conflict: bool = False
+
+
+@dataclass(frozen=True)
 class Terminal:
     """service・repository が持つ端末。token を含むので、そのまま api の外へ返さない。"""
 
@@ -88,6 +100,9 @@ class Terminal:
     name: str
     agent_url: str
     token: str
+    app_settings_dir: str = ""
+    keymap: tuple[KeymapEntry, ...] = ()
+    keymap_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +110,7 @@ class CreateTerminalRequest:
     name: str
     agent_url: str
     token: str
+    app_settings_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,6 +120,7 @@ class UpdateTerminalRequest:
     name: str | None = None
     agent_url: str | None = None
     token: str | None = None
+    app_settings_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +130,26 @@ class TerminalView:
     terminal_id: str
     name: str
     agent_url: str
+    app_settings_dir: str
+
+
+@dataclass(frozen=True)
+class KeymapEntryView:
+    name: str
+    key: str | None
+    conflict: bool
+
+
+@dataclass(frozen=True)
+class TerminalDetailView:
+    """取得（1 台）で返す端末。キーマップを含む。token は返さない。"""
+
+    terminal_id: str
+    name: str
+    agent_url: str
+    app_settings_dir: str
+    keymap: list[KeymapEntryView]
+    keymap_error: str | None
 
 
 @dataclass(frozen=True)
