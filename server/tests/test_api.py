@@ -196,3 +196,40 @@ def test_results_unknown_id_is_2xx(client):
 def test_results_bad_body(client):
     r = client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"x": "1"})
     assert r.status_code == 400
+
+
+STARTED = (
+    '{"id": "agent-started-20261216-120000.000", "tool": "agent_started",'
+    ' "is_error": false, "text": "started", "shots": []}'
+)
+
+
+def test_agent_started_is_logged(client, caplog):
+    with caplog.at_level("INFO", logger="botler_server"):
+        r = client.post(
+            "/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"result": STARTED}
+        )
+    assert r.status_code == 200
+    assert r.get_json() == {"id": "agent-started-20261216-120000.000", "state": "accepted"}
+    assert any("の Agent が起動した" in m and TID in m for m in caplog.messages)
+
+
+def test_agent_started_does_not_touch_waiting_step(client, agent):
+    agent.silent_tools.add("click")
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS[1:2]}).get_json()[
+        "run_id"
+    ]
+    assert wait_until(lambda: len(agent.sent) == 1)
+    r = client.post(
+        "/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"result": STARTED}
+    )
+    assert r.status_code == 200
+    assert client.get(f"/api/runs/{rid}").get_json()["state"] == "running"
+    form = {"result": f'{{"id": "{rid}-01", "tool": "click", "is_error": false, "text": "x"}}'}
+    client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data=form)
+    assert wait_until(lambda: done(client, rid))
+
+
+def test_agent_started_wrong_token_is_401(client):
+    r = client.post("/results", headers={"Authorization": "Bearer wrong"}, data={"result": STARTED})
+    assert r.status_code == 401

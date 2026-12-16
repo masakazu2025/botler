@@ -85,6 +85,24 @@ start_job（kind が screenshot）と job_status は、shots\ にファイルを
 - 画像があれば、shots\ にファイルで書く（`<shots>\<名前>`）。
 - stderr に id・理由・書いたファイルを 1 行で出す。
 
+### 起動の知らせ（暫定）
+
+受け口を開けたあと 1 回だけ、結果と同じ形で `result_url` に送る。これは tool ではなく Agent からの知らせで、Server は `tool` が `agent_started` かどうかで結果と見分ける。
+
+```json
+{
+  "id": "agent-started-20261216-120000.000",
+  "tool": "agent_started",
+  "is_error": false,
+  "text": "started",
+  "shots": []
+}
+```
+
+- `id` の日時は、起動したときのローカル時刻。
+- 送り直しは結果と同じ。届かなくても Agent は動き続ける。
+- 形は暫定。REST の見直しで、結果とあわせて整える。
+
 ## 記録（stderr）
 
 受けたこと・断ったこと（IP・理由）・送れなかったこと・結果を送ったことを、1 行ずつ `botler agent: rest: ...` で出す。

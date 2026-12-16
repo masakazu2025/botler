@@ -1,5 +1,6 @@
 """端末の登録・一覧・取得・更新・削除。flask を import しない。"""
 
+import hmac
 import uuid
 from collections.abc import Callable
 
@@ -118,6 +119,13 @@ class TerminalService:
     def delete(self, terminal_id: str) -> None:
         if not self._repo.delete(terminal_id):
             raise NotFoundError(f"terminal {terminal_id} は見つからない")
+
+    def find_by_token(self, token: str) -> Terminal | None:
+        """token が当たる端末。なければ None。"""
+        for t in self._repo.list_all():
+            if hmac.compare_digest(token.encode(), t.token.encode()):
+                return t
+        return None
 
     def tokens(self) -> list[str]:
         return [t.token for t in self._repo.list_all()]
