@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -249,7 +247,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 			t.Errorf("%s は画面の入力を使う", n)
 		}
 	}
-	for _, n := range []string{"exec_command", "start_job", "job_status", "stop_job", "initialize"} {
+	for _, n := range []string{"exec_command", "start_job", "job_status", "stop_job"} {
 		if usesScreenInput(n) {
 			t.Errorf("%s は画面の入力を使わない", n)
 		}
@@ -331,35 +329,25 @@ func (g *gateInput) FocusWindow(title string) (string, error) {
 	return title, nil
 }
 
-// serve が tools/call を並列に処理し、画面の入力で止まっている間も別の tools/call の返事が先に出る。
-func TestServeParallel(t *testing.T) {
+// 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callToolMem は並列に呼べる）。
+func TestToolsParallel(t *testing.T) {
 	f := &gateInput{enter: make(chan string, 16), release: make(chan struct{})}
 	s := &server{input: f}
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan error, 1)
-	go func() { done <- s.serve(inR, outW); outW.Close() }()
-	rd := bufio.NewReader(outR)
-
-	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"click","arguments":{"x":1,"y":2}}}`)
+	done := make(chan map[string]interface{}, 1)
+	go func() { done <- s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)) }()
 	<-f.enter
-	fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"exec_command","arguments":{"command":"echo par"}}}`)
-	line, err := rd.ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
+	r := s.callTool("exec_command", json.RawMessage(`{"command":"echo par"}`))
+	if r["isError"].(bool) || !strings.Contains(toolText(r), "par") {
+		t.Fatalf("鍵を待たずに返るはず：%v", r)
 	}
-	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(line), &m); err != nil || m["id"].(float64) != 2 {
-		t.Fatalf("先に返るのは id 2 のはず：%q", line)
+	select {
+	case <-done:
+		t.Fatal("click は鍵の先で止まっているはず")
+	default:
 	}
 	close(f.release)
-	line, _ = rd.ReadString('\n')
-	if !strings.Contains(line, `"id":1`) {
-		t.Fatalf("次は id 1：%q", line)
-	}
-	inW.Close()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if r := <-done; r["isError"].(bool) {
+		t.Fatalf("%v", r)
 	}
 }
 

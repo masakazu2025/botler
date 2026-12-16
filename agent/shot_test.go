@@ -70,15 +70,16 @@ func TestScreenshotNoLock(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
 	s.inputMu.Lock() // 入力が動いている間も待たない
-	r := s.callTool("screenshot", nil)
+	mem := &memShots{}
+	r := s.callToolMem("screenshot", nil, mem)
 	s.inputMu.Unlock()
+	defer mem.free()
 	txt := toolText(r)
 	if r["isError"].(bool) || !strings.Contains(txt, "width: 4") || !strings.Contains(txt, "height: 3") || !strings.Contains(txt, ".png") {
 		t.Errorf("%v %s", r["isError"], txt)
 	}
-	files, _ := filepath.Glob(filepath.Join(s.shotDir, "*.png"))
-	if len(files) != 1 {
-		t.Errorf("files=%v", files)
+	if n := len(mem.list()); n != 1 {
+		t.Errorf("mem に 1 枚のはず：%d", n)
 	}
 }
 
@@ -256,9 +257,9 @@ func TestRunStepsWithShots(t *testing.T) {
 	}
 	s.inputMu.Lock() // 鍵は run_steps の外で持っていても、撮るほうは待たない
 	s.inputMu.Unlock()
-	res := s.runSteps([]byte(`{"steps":[{"wait_ms":300},{"wait_ms":300}],"screenshot_interval_ms":50}`))
+	res := runStepsFree(s, []byte(`{"steps":[{"wait_ms":300},{"wait_ms":300}],"screenshot_interval_ms":50}`))
 	txt := toolText(res)
-	if res["isError"].(bool) || !strings.Contains(txt, "2 個の手順をすべて実行した") || !strings.Contains(txt, "screenshots_dir:") {
+	if res["isError"].(bool) || !strings.Contains(txt, "2 個の手順をすべて実行した") || !strings.Contains(txt, "screenshots_prefix:") {
 		t.Fatalf("%s", txt)
 	}
 	if len(order) == 0 || order[0] != "sleep shots=1" {
@@ -287,7 +288,7 @@ func TestRunStepsShotsStopOnFailure(t *testing.T) {
 	s, done := shotServer(t, f)
 	defer done()
 	s.input = &failInput{failClick: true}
-	res := s.runSteps([]byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":50}`))
+	res := runStepsFree(s, []byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":50}`))
 	txt := toolText(res)
 	if !res["isError"].(bool) || !strings.Contains(txt, "失敗したので止めた") || !strings.Contains(txt, "screenshots_count: 1") {
 		t.Errorf("%s", txt)
@@ -300,7 +301,7 @@ func TestRunStepsBadShotInterval(t *testing.T) {
 	defer done()
 	c := &fakeInput{}
 	s.input = c
-	res := s.runSteps([]byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":5}`))
+	res := runStepsFree(s, []byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":5}`))
 	if !res["isError"].(bool) || !strings.Contains(toolText(res), "実行していない") || len(c.clicks) != 0 || f.count() != 0 {
 		t.Errorf("%s", toolText(res))
 	}
@@ -311,7 +312,7 @@ func TestRunStepsShotsCap(t *testing.T) {
 	s, done := shotServer(t, f)
 	defer done()
 	s.sleep = func(d time.Duration) { time.Sleep(d) }
-	res := s.runSteps([]byte(`{"steps":[{"wait_ms":10}],"screenshot_interval_ms":10}`))
+	res := runStepsFree(s, []byte(`{"steps":[{"wait_ms":10}],"screenshot_interval_ms":10}`))
 	if res["isError"].(bool) {
 		t.Errorf("%s", toolText(res))
 	}
@@ -451,7 +452,7 @@ func TestShotArgsRejectNonNumbers(t *testing.T) {
 		s, done := shotServer(t, f)
 		c := &fakeInput{}
 		s.input = c
-		res := s.runSteps([]byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":` + v + `}`))
+		res := runStepsFree(s, []byte(`{"steps":[{"click":{"x":1,"y":2}}],"screenshot_interval_ms":`+v+`}`))
 		done()
 		if !res["isError"].(bool) || len(c.clicks) != 0 || f.count() != 0 {
 			t.Errorf("%s：%s", v, toolText(res))
@@ -464,4 +465,11 @@ func TestShotStatsPlain(t *testing.T) {
 	if s != "shots_taken: 3\nshots_saved: 2\nskipped_memory: 1\nskipped_late: 4\n" {
 		t.Errorf("%q", s)
 	}
+}
+
+// runStepsFree は run_steps を空の mem で動かし、画像を手放してから結果を返す（shotPool に残さない）。
+func runStepsFree(s *server, args []byte) map[string]interface{} {
+	mem := &memShots{}
+	defer mem.free()
+	return s.runSteps(args, mem)
 }

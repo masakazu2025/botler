@@ -1,6 +1,6 @@
 # REST の取り決め
 
-Agent は LAN の中の Server から HTTP で命令を受け、結果を Server の受け取り用 API に送り返す。MCP（stdio）と同じ tool を同じ処理で動かす（並列のルール・画面の入力の鍵も同じ）。HTTP だけ（HTTPS は使えない）。LAN の中だけで使う。
+Agent は LAN の中の Server から HTTP で命令を受け、結果を Server の受け取り用 API に送り返す。Agent の受け口はこれだけ。画面の入力を使う tool は 1 つずつ動き（画面の入力の鍵）、それ以外は並列に動く。HTTP だけ（HTTPS は使えない）。LAN の中だけで使う。
 
 ## 設定（botler.json の "rest"）
 
@@ -20,9 +20,9 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 | `allow` | 受け付ける相手の IP か CIDR の配列。空は不可 |
 | `result_url` | 結果の送り先。`http://` だけ |
 
-- "rest" の節がなければ REST は開かない（MCP だけ）。
+- "rest" の節がなければ受け口がないので、何が要るかを stderr に出して終わる（exit 1）。
 - 節があって、どれかが欠けている・おかしいときは、何が悪いかを stderr に出して終わる。ポートは開かない。既定値で開くことはしない。
-- REST が開いているときは、stdin が閉じても終わらない。
+- stdin は使わない。閉じても終わらない。
 
 ## 受ける（Server → Agent）
 
@@ -35,8 +35,8 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 ```
 
 - `id`：Server が付ける。1〜128 文字で、使える文字は `A-Z a-z 0-9 . _ - :`。Agent は中身を解釈せず、結果に同じものを付けて返す。
-- `tool`：MCP の tool の名前（click・press_key・focus_window・run_steps・screenshot・exec_command・start_job・job_status・stop_job）。
-- `arguments`：MCP の tools/call の arguments と同じ形。省略すると `{}`。
+- `tool`：tool の名前（click・press_key・focus_window・run_steps・screenshot・exec_command・start_job・job_status・stop_job）。
+- `arguments`：tool ごとの引数のオブジェクト。省略すると `{}`。形は [README.md](README.md) の「tool」に書いてある（例：click は `x`・`y`、press_key は `key`、focus_window は `title`、run_steps は `steps`、exec_command は `command`、start_job は `kind`・`args`、job_status・stop_job は `job_id`）。
 - 本文は 1 MiB まで。
 
 | 状態 | 意味 |
@@ -59,7 +59,7 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 {"id": "...", "tool": "click", "is_error": false, "text": "clicked (100, 200)", "shots": []}
 ```
 
-`text` は MCP の結果の文字と同じ。`is_error` は MCP の isError。`shots` は、このあとに付く画像の名前の配列（画像がなければ空）。
+`text` は tool の結果の文字。`is_error` は tool が失敗したか（引数がおかしい・実行できなかった）。`shots` は、このあとに付く画像の名前の配列（画像がなければ空）。
 
 2. 続けて画像ごとに 1 パート `shot`（`image/png`）。`filename` が `shots` の名前（同じ順）。名前は `20260101-120000.123.png`（screenshot）や `run-20260101-120000/0001.png`（run_steps の連射。`/` を含む）。
 
@@ -73,7 +73,7 @@ REST で受けた命令の画像（screenshot と、run_steps の `screenshot_in
 
 メモリで持っている画像は、連射の上限（`screenshot.memory_limit_mib`）に数える。上限に達しているあいだ、連射は撮るのを飛ばす（結果の `skipped_memory`）。送り終えるまで持つので、受け口が遅いと、その分だけ長く持つ。
 
-start_job（kind が screenshot）と job_status は、MCP と同じく shots\ にファイルを保存し、結果の `text` にパスを書く。REST の結果には画像は付かない。
+start_job（kind が screenshot）と job_status は、shots\ にファイルを保存し、結果の `text` にパスを書く。REST の結果には画像は付かない。
 
 ### 送り直し
 

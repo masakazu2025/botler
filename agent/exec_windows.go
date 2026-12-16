@@ -163,7 +163,7 @@ func spawn(a execArgs, killOnClose bool) (*spawned, error) {
 
 	spawnMu.Lock()
 	defer spawnMu.Unlock()
-	// Agent 自身の stdin（MCP の通り道）を、子プロセスが引き継がないようにする。子の stdin は NUL
+	// Agent 自身の stdin・stdout を、子プロセスが引き継がないようにする。子の stdin は NUL
 	noInherit(os.Stdin)
 	noInherit(os.Stdout)
 	cmd.Stdin = nil

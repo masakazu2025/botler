@@ -278,15 +278,6 @@ func TestRestRunStepsShotsInMemory(t *testing.T) {
 	}
 }
 
-func TestRestMCPStillWritesFiles(t *testing.T) {
-	e := newRestEnv(t, []string{"127.0.0.1"})
-	defer e.close()
-	res := e.rs.s.callTool("screenshot", []byte(`{}`))
-	if res["isError"] == true || len(shotFiles(e.dir)) != 1 {
-		t.Errorf("MCP は今までどおり保存する：%v %v", res, shotFiles(e.dir))
-	}
-}
-
 func TestRestFailedDeliveryDropsResultWritesShots(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()

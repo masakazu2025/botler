@@ -1,6 +1,6 @@
 # Agent
 
-MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` を受ける。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
+LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` の命令を受け、結果を Server に送り返す（取り決めは [REST.md](REST.md)）。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 制約とやらないことは [LIMITS.md](LIMITS.md)。
 
@@ -24,7 +24,7 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
   - 途中で失敗したらそこで止め、何番目の手順（中身つき）がなぜ失敗したかと、済んだ手順の数を返す（isError）。focus_window の 0 件・2 件以上の一致も失敗として止める
   - 成功は手順をすべて送ったことだけを表す。キーが効いたかどうかは表さない
   - 省略可の `screenshot_interval_ms`（10〜60000）：指定すると、手順を流しているあいだ裏で同じ撮り方で撮り続け（最初の 1 枚は手順を始める前）、終わったら（途中で失敗しても）止める。撮るのは鍵を取らないので手順を待たせない。結果の末尾に `screenshots_dir`・`screenshots_count`（保存した枚数）・`shots_taken` などの 4 つの数と、`capture`（`dxgi`・`gdi`・両方なら `mixed (dxgi N, gdi M)`）・`grab_avg_ms`・`grab_max_ms`（取り込み 1 回の平均と最大。job_status と同じ）・各 1 枚のパス（連番・時刻・パス）を足す。保存先は `shots\run-yyyymmdd-hhmmss\`。600 枚を超えたら撮るのだけ止め、手順は続ける。範囲外や数値でない値（文字列・真偽値・オブジェクト・null）は、手順を一つも実行せずに断る（start_job の interval_ms・duration_sec・timeout_sec も数値でなければ断る）
-- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png`（保存先は設定 `screenshot.dir`）に PNG で保存して、絶対パス・幅・高さ・撮った時刻・`capture`（撮った方式。`dxgi` か `gdi`）・`grab_ms`（取り込み＝PNG 化の前までにかかった ms）を返す。引数なし
+- `screenshot`：画面全体（モニターが複数なら全部をつないだ仮想スクリーン全体。`SM_XVIRTUALSCREEN` など）を 1 枚撮り、PNG は結果に付けて Server に送り（送れなかったときは exe と同じフォルダーの `shots\yyyymmdd-hhmmss.mmm.png`。保存先は設定 `screenshot.dir`）、名前・幅・高さ・撮った時刻・`capture`（撮った方式。`dxgi` か `gdi`）・`grab_ms`（取り込み＝PNG 化の前までにかかった ms）を返す。引数なし
   - 撮り方：Windows 8 以降は DXGI Desktop Duplication（`d3d11.dll`・`dxgi.dll` を遅延ロードし、COM は cgo なしで vtable を直接呼ぶ。出力ごとの画像を仮想スクリーンの座標に並べて 1 枚にする）。使えないときは GDI（BitBlt）に戻る：XP などで DLL・関数がない、回転したモニターがある、作れない・撮れない（失敗後は 1 秒あけて再び試す間、GDI で撮る）、`ACCESS_LOST`（解像度の変更・UAC・ロック画面など）のときは作り直し、作り直せなければその回は GDI。作った直後（作り直した直後も）の、まだデスクトップの画像が入っていない面（`LastPresentTime` が 0）は使わず、短い待ちで最大 5 回受け取り直す。それでも来なければ、その回だけ GDI で撮る（作りは壊さず、次の回でまた受け取る）。画面が動かず新しい画像がないときは、前の画像をもう一度使う（連射の刻みを潰さない）
   - 設定 `screenshot.method` が `"gdi"` のときは DXGI を試さず、いつも GDI で撮る（比べるため。初期値は `"auto"`）。環境変数 `BOTLER_SHOT` は使わない
   - `GetDC(0)`・`BitBlt(SRCCOPY)`・`GetDIBits`（32bpp）で撮る（XP にもある API）。起動時に DPI 対応にしてあるので、物理ピクセルで撮る。PNG は `png.Encoder` の `BestSpeed`
@@ -67,10 +67,10 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 
 ## 並列と画面の入力の鍵
 
-- `tools/call` は goroutine で並列に処理する（`initialize` など、ほかのメッセージは今までどおり順に処理する）。返事の書き出しは 1 か所で直列にして、1 行が混ざらないようにする。返事の順は、呼んだ順とは限らない（`id` で対応づける）。入力が閉じたら、処理中の `tools/call` の返事を書き終えてから終わる
-- tool ごとに「画面の入力を使うか」を `mcp.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job`
+- REST で受けた命令（`POST /commands`）は、1 つずつ goroutine で並列に処理する。結果は命令の `id` で対応づけるので、返る順は送った順とは限らない
+- tool ごとに「画面の入力を使うか」を `tools.go` の `screenInputTools` で決める。使うのは `click`・`press_key`・`focus_window`・`run_steps`。使わないのは `screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job`
 - 画面の入力を使う tool は、Agent の中の 1 つの鍵（mutex）を取ってから動く。`run_steps` は全手順のあいだ鍵を持つ。だから画面の入力は同時に 1 つしか動かない。鍵を使わない tool は、画面の入力を待たずに動く
-- Agent が終わる（stdin が閉じる）と、`start_job` で起動したものは子の木ごと止まる。start_job 用の Job Object には `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて（`SetInformationJobObject`、`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`）、Agent のプロセスが終わるとハンドルが閉じるため。job が自分で終わったときも、読み終えたあとにハンドルを閉じるので、残っていた子（`start` で起動したものなど）は止まる。`exec_command` の Job Object には付けない（`start` で起動した GUI アプリが、コマンドが終わったあとも残れるように）
+- Agent が終わると、`start_job` で起動したものは子の木ごと止まる。start_job 用の Job Object には `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて（`SetInformationJobObject`、`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`）、Agent のプロセスが終わるとハンドルが閉じるため。job が自分で終わったときも、読み終えたあとにハンドルを閉じるので、残っていた子（`start` で起動したものなど）は止まる。`exec_command` の Job Object には付けない（`start` で起動した GUI アプリが、コマンドが終わったあとも残れるように）
 - 同時に動かせる 3 つの数え方：job の本体のプロセスが終わったら（時間切れ・`stop_job` で止めた場合も）、すぐ数から外す。出力の読み残しは、そのあと裏で読み終える（孫が出力の端を握っていても約 1 秒で打ち切る）。`job_status` の `state` は、出力を読み終えてから `exited`・`timed_out`・`stopped` に変える。`state` が終わりなら出力は出そろっている
 
 キーの呼び名と VK の対応表は呼ぶ側が持つ。Agent は VK だけを知っている。
@@ -82,7 +82,6 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 - 項目はすべて省略できる。省略した項目は、ここに書いた初期値のまま。ファイルがなければ全部初期値で、今までと同じ動き
 - 全部の初期値を書いたサンプルが [botler.example.json](botler.example.json)。コピーして `botler.json` にし、変えたいところだけ残すとよい（ほかは消してよい）
 - 悪い設定（壊れた JSON・知らないキー・型違い・意味のない値）のときは、起動せずに stderr に「どのキーがなぜ悪いか」を出して終了コード 1 で終わる。値が範囲の外とは、0 以下、初期値が上限より大きい、`method` が `auto`・`gdi` 以外、など
-- tool の説明文（`tools/list`）に出る数（「3 個まで」「1〜3600」「600 枚」「256 MiB」など）は、設定の値から作る。説明と動きは食い違わない
 - 起動時に 1 回だけ読む。動いている Agent には効かない
 
 | キー | 初期値 | 意味 |
@@ -120,7 +119,7 @@ MCP（stdio、JSON-RPC 2.0、1 行 1 メッセージ）で `click`・`press_key`
 
 ## REST で受ける
 
-MCP のほかに、LAN の中の Server から HTTP の REST で命令を受け、結果を Server に送り返せる。取り決めは [REST.md](REST.md)。`botler.json` に `"rest"` の節を書いたときだけ開く（なければ MCP だけ。節の書き方は [botler.rest.example.json](botler.rest.example.json)）。`listen`・`token`（16 文字以上）・`allow`（IP か CIDR、空は不可）・`result_url`（`http://` だけ）のどれかが欠けている・おかしいと、stderr に出して終わり、ポートは開かない。REST が開いているときは、stdin が閉じても終わらない。
+Agent は、LAN の中の Server から HTTP の REST で命令を受け、結果を Server に送り返す。取り決めは [REST.md](REST.md)。受け口はこれだけ。`botler.json` に `"rest"` の節（書き方は [botler.rest.example.json](botler.rest.example.json)）が要り、なければ受け口がないので、stderr に理由を出して終わる（exit 1）。`listen`・`token`（16 文字以上）・`allow`（IP か CIDR、空は不可）・`result_url`（`http://` だけ）のどれかが欠けている・おかしいときも、stderr に出して終わり、ポートは開かない。stdin は使わない（閉じても終わらない）。
 
 ## ビルド
 
@@ -135,8 +134,6 @@ go build -o botler-agent.exe .
 
 確かめは `GO110=<Go 1.10 の go のパス> bash .github/scripts/go110.sh`。
 
-## Claude Code への登録
+## 起動
 
-```
-claude mcp add botler -- C:\path\to\botler-agent.exe
-```
+`botler-agent.exe` を、`botler.json`（`"rest"` の節つき）と同じフォルダーに置いて起動する。リモートの端末では裏で動かす。

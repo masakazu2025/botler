@@ -54,7 +54,7 @@ type config struct {
 	Jobs        jobsConfig       `json:"jobs"`
 	Screenshot  screenshotConfig `json:"screenshot"`
 	RunSteps    stepsConfig      `json:"run_steps"`
-	Rest        *restConfig      `json:"rest,omitempty"` // nil なら REST は開かない
+	Rest        *restConfig      `json:"rest,omitempty"` // nil なら受け口がないので、起動しない
 }
 
 // defaultConfig は設定がないときの値（今までの値）。

@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -28,68 +26,44 @@ func (f *fakeInput) PressKey(k keyCombo) error {
 	return nil
 }
 
-func run(t *testing.T, f *fakeInput, in string) []map[string]interface{} {
-	t.Helper()
-	var out bytes.Buffer
-	s := &server{input: f}
-	if err := s.serve(strings.NewReader(in), &out); err != nil {
-		t.Fatal(err)
-	}
-	var res []map[string]interface{}
-	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		if l == "" {
-			continue
-		}
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(l), &m); err != nil {
-			t.Fatalf("bad line %q: %v", l, err)
-		}
-		res = append(res, m)
-	}
-	// tools/call は並列に処理するので、返事の順は入れ替わりうる。id の順に直す
-	sort.SliceStable(res, func(i, j int) bool {
-		a, _ := res[i]["id"].(float64)
-		b, _ := res[j]["id"].(float64)
-		return a < b
-	})
-	return res
+// callTool は空の mem を渡して tool を動かす（テスト用）。
+func (s *server) callTool(name string, args json.RawMessage) map[string]interface{} {
+	return s.callToolMem(name, args, &memShots{})
 }
 
-func TestInitializeAndList(t *testing.T) {
-	r := run(t, &fakeInput{}, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}
-{"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"jsonrpc":"2.0","id":3,"method":"nope"}
-`)
-	if len(r) != 3 {
-		t.Fatalf("返事は 3 つのはず：%v", r)
+func TestToolList(t *testing.T) {
+	if n := len(toolNames); n != 9 {
+		t.Errorf("tool は 9 つ：%d 個", n)
 	}
-	if r[0]["result"].(map[string]interface{})["protocolVersion"] != "2024-11-05" {
-		t.Error("protocolVersion を返していない")
+	for _, name := range []string{"click", "press_key", "focus_window", "run_steps", "screenshot", "exec_command", "start_job", "job_status", "stop_job"} {
+		if !knownTool(name) {
+			t.Errorf("%s が tool の一覧にない", name)
+		}
 	}
-	tools := r[1]["result"].(map[string]interface{})["tools"].([]interface{})
-	if len(tools) != 9 {
-		t.Errorf("tool は 9 つ：%d 個", len(tools))
+	if knownTool("nope") {
+		t.Error("知らない tool を知っていると言っている")
 	}
-	if r[2]["error"].(map[string]interface{})["code"].(float64) != -32601 {
-		t.Error("-32601 のはず")
+	if r := (&server{input: &fakeInput{}}).callTool("nope", nil); r["isError"] != true {
+		t.Error("知らない tool は isError のはず")
 	}
 }
 
 func TestToolsCall(t *testing.T) {
 	f := &fakeInput{}
-	r := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"click","arguments":{"x":10,"y":20}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"vk_control+VK_a"}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"press_key","arguments":{"key":"Tab"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"click","arguments":{"x":1}}}
-`)
+	s := &server{input: f}
+	r := []map[string]interface{}{
+		s.callTool("click", json.RawMessage(`{"x":10,"y":20}`)),
+		s.callTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
+		s.callTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
+		s.callTool("click", json.RawMessage(`{"x":1}`)),
+	}
 	if len(f.clicks) != 1 || f.clicks[0] != [2]int{10, 20} {
 		t.Errorf("clicks=%v", f.clicks)
 	}
 	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != 0x11 {
 		t.Errorf("keys=%v", f.keys)
 	}
-	isErr := func(i int) bool { return r[i]["result"].(map[string]interface{})["isError"].(bool) }
+	isErr := func(i int) bool { return r[i]["isError"].(bool) }
 	if isErr(0) || isErr(1) || !isErr(2) || !isErr(3) {
 		t.Errorf("isError が合わない：%v", r)
 	}
@@ -176,21 +150,20 @@ func TestPickWindow(t *testing.T) {
 
 func TestFocusWindowTool(t *testing.T) {
 	f := &fakeInput{}
-	res := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"focus_window","arguments":{"title":"メモ"}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"focus_window","arguments":{}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/list"}
-`)
+	s := &server{input: f}
+	r1 := s.callTool("focus_window", json.RawMessage(`{"title":"メモ"}`))
+	r2 := s.callTool("focus_window", json.RawMessage(`{}`))
 	if len(f.focus) != 1 || f.focus[0] != "メモ" {
 		t.Errorf("focus: %v", f.focus)
 	}
-	if res[0]["result"].(map[string]interface{})["isError"] != false {
-		t.Errorf("1: %v", res[0])
+	if r1["isError"] != false {
+		t.Errorf("1: %v", r1)
 	}
-	if res[1]["result"].(map[string]interface{})["isError"] != true {
-		t.Errorf("2: %v", res[1])
+	if r2["isError"] != true {
+		t.Errorf("2: %v", r2)
 	}
-	if !strings.Contains(string(mustJSON(res[2])), "focus_window") {
-		t.Errorf("tools/list に focus_window がない")
+	if !knownTool("focus_window") {
+		t.Errorf("tool の一覧に focus_window がない")
 	}
 }
 
@@ -202,8 +175,7 @@ func mustJSON(v interface{}) []byte {
 func runSteps(t *testing.T, f *fakeInput, steps string) (string, bool) {
 	t.Helper()
 	args := `{"steps":` + steps + `}`
-	r := run(t, f, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_steps","arguments":`+args+`}}`+"\n")
-	res := r[0]["result"].(map[string]interface{})
+	res := (&server{input: f}).callTool("run_steps", json.RawMessage(args))
 	text := res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
 	return text, res["isError"].(bool)
 }
@@ -262,7 +234,7 @@ func TestRunStepsWait(t *testing.T) {
 	var slept []time.Duration
 	f := &fakeInput{}
 	s := &server{input: f, sleep: func(d time.Duration) { slept = append(slept, d) }}
-	res := s.runSteps([]byte(`{"steps":[{"wait_ms":200},{"wait_ms":0}]}`))
+	res := s.runSteps([]byte(`{"steps":[{"wait_ms":200},{"wait_ms":0}]}`), &memShots{})
 	if res["isError"].(bool) || len(slept) != 2 || slept[0] != 200*time.Millisecond || slept[1] != 0 {
 		t.Errorf("slept=%v res=%v", slept, res)
 	}
@@ -287,7 +259,7 @@ func (f *failInput) FocusWindow(title string) (string, error) {
 func TestRunStepsStopsOnFailure(t *testing.T) {
 	f := &failInput{failClick: true}
 	s := &server{input: f}
-	res := s.runSteps([]byte(`{"steps":[{"press_key":"VK_A"},{"click":{"x":1,"y":2}},{"press_key":"VK_B"}]}`))
+	res := s.runSteps([]byte(`{"steps":[{"press_key":"VK_A"},{"click":{"x":1,"y":2}},{"press_key":"VK_B"}]}`), &memShots{})
 	text := res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
 	if !res["isError"].(bool) || !strings.Contains(text, "2 番目") || !strings.Contains(text, "だめ") ||
 		!strings.Contains(text, `"x": 1`) || !strings.Contains(text, "済んだ手順：1 個") {
@@ -299,7 +271,7 @@ func TestRunStepsStopsOnFailure(t *testing.T) {
 
 	f2 := &failInput{}
 	s = &server{input: f2}
-	res = s.runSteps([]byte(`{"steps":[{"focus_window":"x"},{"press_key":"VK_B"}]}`))
+	res = s.runSteps([]byte(`{"steps":[{"focus_window":"x"},{"press_key":"VK_B"}]}`), &memShots{})
 	text = res["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
 	if !res["isError"].(bool) || !strings.Contains(text, "1 番目") || !strings.Contains(text, "済んだ手順：0 個") || len(f2.keys) != 0 {
 		t.Errorf("text=%q", text)

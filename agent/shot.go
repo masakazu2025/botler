@@ -590,15 +590,6 @@ func resolveShotDir(dir string) string {
 	return filepath.Join(filepath.Dir(exe), dir)
 }
 
-// shotsDirDesc は tool の説明文に載せる保存先。相対なら「exe と同じフォルダーの」を付ける。
-func shotsDirDesc() string {
-	d := strings.TrimRight(shotDirSetting, `\/`)
-	if filepath.IsAbs(shotDirSetting) {
-		return d
-	}
-	return "exe と同じフォルダーの " + d
-}
-
 func (s *server) shooterOrReal() shooter {
 	if s.shooter != nil {
 		return s.shooter
@@ -606,35 +597,7 @@ func (s *server) shooterOrReal() shooter {
 	return theShooter
 }
 
-// screenshot は tool screenshot。画面の入力を使わないので、鍵は取らない。
-func (s *server) screenshot() map[string]interface{} {
-	if err := os.MkdirAll(s.shotsRoot(), 0777); err != nil {
-		return toolResult("screenshot に失敗：保存先を作れない："+err.Error(), true)
-	}
-	at := time.Now()
-	path := filepath.Join(s.shotsRoot(), at.Format("20060102-150405.000")+".png")
-	sh := s.shooterOrReal()
-	t0 := time.Now()
-	raw, err := sh.Grab()
-	grab := time.Since(t0)
-	if err != nil {
-		return toolResult("screenshot に失敗："+err.Error(), true)
-	}
-	w, h, method := raw.w, raw.h, raw.method
-	if method == "" {
-		method = "unknown"
-	}
-	if err := sh.Save(raw, path); err != nil {
-		return toolResult("screenshot に失敗："+err.Error(), true)
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	return toolResult(fmt.Sprintf("path: %s\nwidth: %d\nheight: %d\ntime: %s\ncapture: %s\ngrab_ms: %.1f\n", abs, w, h, at.Format(shotMsLayout), method, msOf(grab)), false)
-}
-
-// screenshotMem は REST 用。撮った PNG をファイルにせず mem に入れ、結果には名前を書く。
+// screenshotMem は tool screenshot。撮った PNG をファイルにせず mem に入れ、結果には名前を書く。
 func (s *server) screenshotMem(mem *memShots) map[string]interface{} {
 	at := time.Now()
 	name := at.Format("20060102-150405.000") + ".png"

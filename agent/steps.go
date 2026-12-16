@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -138,13 +137,11 @@ func parseSteps(args json.RawMessage) ([]step, error) {
 	return steps, nil
 }
 
-// runSteps は手順を前から順に実行し、失敗したらそこで止める。
-func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
-	return s.runStepsMem(args, nil)
-}
-
-// runStepsMem は mem が nil でなければ、連射の画像をファイルにせず mem に入れる。
-func (s *server) runStepsMem(args json.RawMessage, mem *memShots) map[string]interface{} {
+// runSteps は手順を前から順に実行し、失敗したらそこで止める。連射の画像は mem に入れる（REST は必ず渡す）。
+func (s *server) runSteps(args json.RawMessage, mem *memShots) map[string]interface{} {
+	if mem == nil {
+		return toolResult("run_steps に失敗：画像の入れ物がない", true)
+	}
 	steps, err := parseSteps(args)
 	if err != nil {
 		return toolResult("実行していない。"+err.Error(), true)
@@ -158,7 +155,7 @@ func (s *server) runStepsMem(args json.RawMessage, mem *memShots) map[string]int
 		return toolResult(text, isErr)
 	}
 	// 裏で撮り続ける。撮るほうは入力の鍵を取らない。最初の 1 枚は手順を始める前に撮る
-	base := filepath.Join(s.shotsRoot(), "run-"+time.Now().Format(shotTimeLayout))
+	base := "run-" + time.Now().Format(shotTimeLayout)
 	run, serr := startShotRunTo(s.shooterOrReal(), base, interval, 0, shotMaxCount, mem)
 	if serr == nil {
 		<-run.first
@@ -193,11 +190,7 @@ func parseStepsShotInterval(args json.RawMessage) (time.Duration, bool, error) {
 func shotSummary(r *shotRun) string {
 	shots := r.list()
 	var sb strings.Builder
-	if r.mem != nil {
-		fmt.Fprintf(&sb, "screenshots_prefix: %s\n", r.dir) // メモリのまま結果に添える（フォルダーは作らない）
-	} else {
-		fmt.Fprintf(&sb, "screenshots_dir: %s\n", r.dir)
-	}
+	fmt.Fprintf(&sb, "screenshots_prefix: %s\n", r.dir) // メモリのまま結果に添える（フォルダーは作らない）
 	fmt.Fprintf(&sb, "screenshots_count: %d\n%s", len(shots), r.counts())
 	if err := r.failure(); err != nil {
 		fmt.Fprintf(&sb, "screenshots_error: %v\n", err)
