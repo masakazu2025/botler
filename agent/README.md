@@ -1,12 +1,12 @@
 # Agent
 
-LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` の命令を受け、結果を Server に送り返す（取り決めは [REST.md](REST.md)）。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
+LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_window`・`run_steps`・`screenshot`・`exec_command`・`start_job`・`job_status`・`stop_job` の命令を受け、結果を Server に送り返す（取り決めは [rest/README.md](rest/README.md)）。入力は `SendInput` で送り、コマンドは子プロセスで実行する。Go 1.10・標準ライブラリだけ。
 
 制約とやらないことは [LIMITS.md](LIMITS.md)。
 
 ## tool
 
-引数と返す中身の取り決めは [REST.md](REST.md)。REST.md は #82 で新しい形に決め直したので、下の返す中身（isError・文で返す・run_steps など）とは食い違う。食い違うときは REST.md を正とする（#82 で README も合わせる）。
+引数と返す中身の取り決めは [rest/README.md](rest/README.md)。この仕様は #82 で新しい形に決め直したので、下の返す中身（isError・文で返す・run_steps など）とは食い違う。食い違うときは rest/README.md を正とする（#82 で README も合わせる）。
 
 - `click`：`x`, `y`（画面の座標・物理ピクセル）へ動かして左クリック
 - `press_key`：`key` を 1 回に 1 キー押して離す。書き方は 2 つだけ
@@ -105,7 +105,7 @@ LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_win
 
 ## REST で受ける
 
-Agent は、LAN の中の Server から HTTP の REST で命令を受け、結果を Server に送り返す。取り決めは [REST.md](REST.md)。受け口はこれだけ。`botler.json` に `"rest"` の節（書き方は [botler.rest.example.json](botler.rest.example.json)）が要り、なければ受け口がないので、stderr に理由を出して終わる（exit 1）。`listen`・`token`（16 文字以上）・`allow`（IP か CIDR、空は不可）・`result_url`（`http://` だけ）のどれかが欠けている・おかしいときも、stderr に出して終わり、ポートは開かない。stdin は使わない（閉じても終わらない）。
+Agent は、LAN の中の Server から HTTP の REST で命令を受け、結果を Server に送り返す。取り決めは [rest/README.md](rest/README.md)。受け口はこれだけ。`botler.json` に `"rest"` の節（書き方は [botler.rest.example.json](botler.rest.example.json)）が要り、なければ受け口がないので、stderr に理由を出して終わる（exit 1）。`listen`・`token`（16 文字以上）・`allow`（IP か CIDR、空は不可）・`result_url`（`http://` だけ）のどれかが欠けている・おかしいときも、stderr に出して終わり、ポートは開かない。stdin は使わない（閉じても終わらない）。
 
 ## ビルド
 

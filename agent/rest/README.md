@@ -2,7 +2,7 @@
 
 Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果受信エンドポイントに POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
 
-接続先・トークンなどの設定は [README.md](README.md) の「設定」を参照。
+接続先・トークンなどの設定は [Agent の README](../README.md) の「設定」を参照。
 
 この仕様は #82 で改訂したもの。Agent と Server の実装はまだこの仕様に追従していない（#82 の手順 3 で、この仕様からテストを書いて合わせる）。
 
@@ -28,7 +28,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 | フィールド | 型 | 内容 |
 |---|---|---|
 | `id` | string・必須 | Server が採番するコマンド ID。1〜128 文字、使用可能な文字は `A-Z a-z 0-9 . _ - :`。Agent は解釈せず、結果にそのまま入れて返す |
-| `tool` | string・必須 | tool 名。下の「tool」を参照 |
+| `tool` | string・必須 | tool 名。下の「tool」の各ファイルを参照 |
 | `arguments` | object・任意 | tool ごとの引数。省略時は `{}` |
 
 リクエストボディの上限は 1 MiB。
@@ -127,7 +127,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 |---|---|---|
 | `id`・`tool` | string | コマンドと同じ値 |
 | `ok` | boolean | `true` なら `data`、`false` なら `error` を持つ。両方を持つことはない |
-| `data` | object | tool ごとの戻り値（下の「tool」を参照）。`ok: true` のときのみ |
+| `data` | object | tool ごとの戻り値（下の「tool」の各ファイルを参照）。`ok: true` のときのみ |
 | `error.code` | string | 下表のエラーコード。`tool` と組み合わせて解釈する |
 | `error.message` | string | 人間向けの説明。書式は規定しない |
 | `error.data` | object | 失敗時にも部分的な結果を返す場合のみ（exec_command のタイムアウト） |
@@ -168,212 +168,18 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 
 ## tool
 
-画面入力を使う（排他ロックを取る）のは click・press_key・focus_window。それ以外はロックを待たずに実行する。どの tool も、引数が不正なら何も実行せずに `invalid_argument` を返す。動作の詳細は [README.md](README.md) の「tool」を参照。
+「画面入力」が「使う」の tool は排他ロックを取って直列に実行し、それ以外はロックを待たずに実行する。どの tool も、引数が不正なら何も実行せずに `invalid_argument` を返す。動作の詳細は [Agent の README](../README.md) の「tool」を参照。
 
-### click
-
-指定座標にカーソルを移動して左クリックする。
-
-| 引数 | 型 | 内容 |
+| tool | 内容 | 画面入力 |
 |---|---|---|
-| `x`・`y` | integer・必須 | スクリーン座標（物理ピクセル） |
-
-`data`：`{}`
-
-エラー：`invalid_argument`・`internal`
-
-### press_key
-
-キーを押して離す（キーダウン→キーアップ）。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `key` | string・必須 | 仮想キーコード名（`VK_XX`）か 16 進（`0x01`〜`0xFE`）。`+` で連結すると修飾キーとの組み合わせ（例 `VK_CONTROL+VK_A`）。書式の詳細は README |
-
-`data`：`{}`
-
-エラー：`invalid_argument`（未知の VK 名など）・`internal`
-
-### focus_window
-
-可視のトップレベルウィンドウを 1 つ選び、フォアグラウンドにする。最小化されていれば元に戻す。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `title` | string・任意 | ウィンドウタイトルの部分一致。大文字・小文字を区別しない |
-| `pid` | integer・任意 | プロセス ID |
-| `process` | string・任意 | 実行ファイル名（例 `notepad.exe`）。大文字・小文字を区別しない完全一致 |
-
-いずれも任意だが、1 つ以上必須。指定した条件をすべて満たす（AND）ウィンドウを検索する。
-
-`data`：
-
-```json
-{
-  "title": "無題 - メモ帳",
-  "pid": 1234,
-  "process": "notepad.exe"
-}
-```
-
-フォアグラウンドにしたウィンドウの完全なタイトル・プロセス ID・実行ファイル名。
-
-エラー：
-- `invalid_argument`：条件が 1 つもない・空文字列・型の不一致
-- `not_found`：一致するウィンドウがない
-- `failed_precondition`：複数のウィンドウが一致した（誤操作を防ぐためフォアグラウンドにしない。`message` に一致したタイトルの一覧）・フォアグラウンド化に失敗した
-- `internal`
-
-### screenshot
-
-画面全体（マルチモニターなら仮想スクリーン全体）をキャプチャする。引数なし。
-
-`data`：
-
-```json
-{
-  "taken_at": "2026-12-17T12:00:05.100+09:00",
-  "png": "iVBORw0KGgo..."
-}
-```
-
-| フィールド | 型 | 内容 |
-|---|---|---|
-| `taken_at` | string | キャプチャ時刻（RFC 3339、ミリ秒まで） |
-| `png` | string | PNG 画像の base64 エンコード。幅・高さは PNG のヘッダーから取得する |
-
-Agent はファイルに保存しない（送信がすべて失敗した場合のみ保存する。上の「リトライ」を参照）。
-
-エラー：`internal`
-
-### exec_command
-
-Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `command` | string・必須 | 実行するコマンドライン。空文字列・NUL 文字を含むものは拒否 |
-| `shell` | string・任意 | `cmd`（デフォルト）か `powershell` |
-| `timeout_sec` | integer・任意 | 1〜600。デフォルト 30（上限とデフォルトは設定で変更可） |
-| `max_output_bytes` | integer・任意 | stdout・stderr それぞれの上限バイト数。0〜1073741824（0 は無制限）。デフォルト 65536（上限とデフォルトは設定で変更可） |
-
-`data`：
-
-```json
-{
-  "exit_code": 1,
-  "stdout": "...",
-  "stderr": "...",
-  "stdout_omitted_bytes": 0,
-  "stderr_omitted_bytes": 0
-}
-```
-
-- 終了コードが 0 以外でも、プロセスを実行できたなら `ok: true`
-- 出力は UTF-8 に変換する（有効な UTF-8 ならそのまま、そうでなければ OEM コードページとしてデコードする）
-- `*_omitted_bytes`：上限を超えた場合に、先頭と末尾を半分ずつ残して省略したバイト数。省略がなければ 0
-
-エラー：
-- `invalid_argument`
-- `deadline_exceeded`：タイムアウト。プロセスツリーごと強制終了する。`error.data` にそれまでの出力（上の `data` から `exit_code` を除いたもの）を入れる
-
-```json
-{
-  "code": "deadline_exceeded",
-  "message": "30 秒でタイムアウト。プロセスを終了した",
-  "data": {
-    "stdout": "途中までの出力...",
-    "stderr": "",
-    "stdout_omitted_bytes": 0,
-    "stderr_omitted_bytes": 0
-  }
-}
-```
-
-- `internal`：プロセスを起動できない（powershell.exe が見つからないなど）
-
-### start_job
-
-時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `kind` | string・必須 | `exec_command` のみ |
-| `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否）。上限とデフォルトは設定で変更可 |
-
-`data`：
-
-```json
-{
-  "job_id": 1
-}
-```
-
-`job_id` は 1 から始まる連番の整数。
-
-エラー：
-- `invalid_argument`：未知の kind・画面入力を使う kind・不正な `args`
-- `failed_precondition`：同時実行数の上限に達している
-- `internal`：プロセスを起動できない
-
-### job_status
-
-job の状態と、開始時からの出力を返す。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `job_id` | integer・必須 | start_job が返した ID |
-
-`data`：
-
-```json
-{
-  "job_id": 1,
-  "kind": "exec_command",
-  "state": "exited",
-  "exit_code": 0,
-  "stdout": "",
-  "stderr": "",
-  "stdout_omitted_bytes": 0,
-  "stderr_omitted_bytes": 0
-}
-```
-
-| フィールド | 型 | 内容 |
-|---|---|---|
-| `state` | string | `running`・`exited`・`timed_out`・`stopped`。`running` 以外になるのは出力をすべて読み終えた後 |
-| `exit_code` | integer / null | `exited` のときのみ整数。それ以外は `null` |
-| 出力 | | exec_command と同じ。実行中はその時点までの出力 |
-
-エラー：
-- `invalid_argument`
-- `not_found`：未知の ID（終了した job は新しい順に 16 個（設定で変更可）まで保持し、古いものは破棄する）
-
-### stop_job
-
-job をプロセスツリーごと強制終了する。
-
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `job_id` | integer・必須 | start_job が返した ID |
-
-`data`：
-
-```json
-{
-  "job_id": 1,
-  "state": "stopped"
-}
-```
-
-`state` はレスポンス時点の job の状態：
-- `stopped`：終了させた
-- `exited`・`timed_out`：すでに終了していた
-- `running`：終了を指示したが、待機時間内に後処理が終わらなかった。job_status で確認する
-
-エラー：
-- `invalid_argument`
-- `not_found`：未知の ID
+| [click](click.md) | 指定座標にカーソルを移動して左クリックする。 | 使う |
+| [press_key](press_key.md) | キーを押して離す（キーダウン→キーアップ）。 | 使う |
+| [focus_window](focus_window.md) | 可視のトップレベルウィンドウを 1 つ選び、フォアグラウンドにする。最小化されていれば元に戻す。 | 使う |
+| [screenshot](screenshot.md) | 画面全体（マルチモニターなら仮想スクリーン全体）をキャプチャする。引数なし。 | — |
+| [exec_command](exec_command.md) | Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）。 | — |
+| [start_job](start_job.md) | 時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。 | — |
+| [job_status](job_status.md) | job の状態と、開始時からの出力を返す。 | — |
+| [stop_job](stop_job.md) | job をプロセスツリーごと強制終了する。 | — |
 
 ## ログ（stderr）
 
