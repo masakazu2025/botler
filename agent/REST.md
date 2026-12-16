@@ -61,19 +61,15 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 
 `text` は tool の結果の文字。`is_error` は tool が失敗したか（引数がおかしい・実行できなかった）。`shots` は、このあとに付く画像の名前の配列（画像がなければ空）。
 
-2. 続けて画像ごとに 1 パート `shot`（`image/png`）。`filename` が `shots` の名前（同じ順）。名前は `20260101-120000.123.png`（screenshot）や `run-20260101-120000/0001.png`（run_steps の連射。`/` を含む）。
+2. 続けて画像ごとに 1 パート `shot`（`image/png`）。`filename` が `shots` の名前（同じ順）。名前は `20260101-120000.123.png`（screenshot）。
 
 画像がない結果も同じ形（`result` のパートだけ）。
 
-本文は `Content-Length` を付けず、`Transfer-Encoding: chunked` で送る（連射の画像をメモリにまとめずに流すため）。受け口は chunked を読めること。読めない受け口では本文が空に見える。
+本文は `Content-Length` を付けず、`Transfer-Encoding: chunked` で送る（画像をメモリにまとめずに流すため）。受け口は chunked を読めること。読めない受け口では本文が空に見える。
 
 ### 画像
 
-REST で受けた命令の画像（screenshot と、run_steps の `screenshot_interval_ms`）は、ファイルにせずメモリの PNG をそのまま送る。送れたら shots\ には何も書かれない。結果の `text` の中のパートも名前に置き換わる（screenshot の `name:` など）。
-
-メモリで持っている画像は、連射の上限（`screenshot.memory_limit_mib`）に数える。上限に達しているあいだ、連射は撮るのを飛ばす（結果の `skipped_memory`）。送り終えるまで持つので、受け口が遅いと、その分だけ長く持つ。
-
-start_job（kind が screenshot）と job_status は、shots\ にファイルを保存し、結果の `text` にパスを書く。REST の結果には画像は付かない。
+REST で受けた命令の画像（screenshot）は、ファイルにせずメモリの PNG をそのまま送る。送れたら shots\ には何も書かれない。結果の `text` の中のパートも名前に置き換わる（screenshot の `name:` など）。
 
 ### 送り直し
 

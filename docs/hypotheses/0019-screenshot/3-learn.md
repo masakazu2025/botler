@@ -18,3 +18,6 @@
 ## 関連する仮説
 - #18 並列で動かすときのルール（連射は `start_job` の kind として足した。撮るほうは鍵を取らない）
 - #21 画面の取り込みを DXGI Desktop Duplication で速くする
+
+## そのあと
+- #82 で、Agent から連射を消した。消す前のコードはタグ `ref/burst-dxgi` に残っている。agent/LIMITS.md の連射の行も消した

@@ -28,7 +28,6 @@ const (
 	jobStatusToolName  = "job_status"
 	stopJobToolName    = "stop_job"
 	execCommandKindKey = "exec_command"
-	screenshotKindKey  = "screenshot"
 )
 
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
@@ -40,7 +39,6 @@ func makeJobLimits() execLimits {
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。
-// 新しい kind（例：スクリーンショットの連射）は、ここに足す。
 var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, error){
 	execCommandKindKey: func(s *server, args json.RawMessage) (jobStarter, error) {
 		a, err := parseExecArgsWith(args, jobLimits)
@@ -55,13 +53,12 @@ var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, err
 			return &execProc{p}, a.timeoutSec, nil
 		}, nil
 	},
-	screenshotKindKey: parseScreenshotJob,
 }
 
 // jobStarter は job の本体を起動する。引数は job_id。時間切れの秒数も返す。
 type jobStarter func(id int) (jobProc, int, error)
 
-// jobProc は job の本体（子プロセス、または撮り続ける仕事）。
+// jobProc は job の本体（子プロセス）。
 type jobProc interface {
 	waitCh() <-chan error // 終わったら 1 回だけ結果が来る
 	kill()                // 止める（終わったあとに呼んでも害はない）
@@ -246,9 +243,6 @@ func (s *server) jobStatus(args json.RawMessage) map[string]interface{} {
 	j := s.jobs.get(id)
 	if j == nil {
 		return toolResult(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs), true)
-	}
-	if sp, ok := j.p.(*shotRun); ok {
-		return toolResult(s.shotJobStatus(j, sp), false)
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている

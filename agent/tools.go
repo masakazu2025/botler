@@ -47,7 +47,7 @@ func toolResult(text string, isError bool) map[string]interface{} {
 	}
 }
 
-// callToolMem は tool を 1 つ動かす。mem が nil でなければ、screenshot と run_steps の画像をファイルにせず mem に入れる（REST は必ず渡す）。
+// callToolMem は tool を 1 つ動かす。mem が nil でなければ、screenshot の画像をファイルにせず mem に入れる（REST は必ず渡す）。
 func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) map[string]interface{} {
 	if usesScreenInput(name) {
 		s.inputMu.Lock()
@@ -95,7 +95,7 @@ func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) m
 		}
 		return toolResult("focused "+t, false)
 	case "run_steps":
-		return s.runSteps(args, mem)
+		return s.runSteps(args)
 	case "screenshot":
 		if mem == nil {
 			return toolResult("screenshot に失敗：画像の入れ物がない", true)

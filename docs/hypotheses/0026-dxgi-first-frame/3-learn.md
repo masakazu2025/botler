@@ -12,3 +12,6 @@
 ## 関連する仮説
 - #21 画面の取り込みを DXGI Desktop Duplication で速くする
 - #24 設定を JSON に切り出し、書き換えて起動し直すと反映される
+
+## そのあと
+- #82 で、Agent から DXGI を消した。消す前のコードはタグ `ref/burst-dxgi` に残っている。agent/LIMITS.md の DXGI の行も消した

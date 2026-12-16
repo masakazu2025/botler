@@ -14,13 +14,7 @@
     "max_max_output_bytes": 1048576
   },
   "screenshot": {
-    "dir": "shots",
-    "method": "auto",
-    "min_interval_ms": 10,
-    "max_interval_ms": 60000,
-    "max_duration_sec": 3600,
-    "max_count": 600,
-    "memory_limit_mib": 256
+    "dir": "shots"
   },
   "run_steps": {
     "max_steps": 100,
