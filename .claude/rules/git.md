@@ -15,9 +15,9 @@
 
 ## GitHub Projects のボード
 
-- ボードは botler（Projects の 7）。列は Status の Backlog・ToDo・In Progress・Done
-- issue を立てたら、その場でボードに載せ、Status を Backlog（今は手を付けない）か ToDo（これから作業する）にする
-- 作業する段階になったら ToDo に、作業を始めたら（ブランチを切ったら）In Progress に移す
+- ボードは botler（Projects の 7）。列は Status の Backlog・Todo・In Progress・Done
+- issue を立てたら、その場でボードに載せ、Status を Backlog（今は手を付けない）か Todo（これから作業する）にする
+- 作業する段階になったら Todo に、作業を始めたら（ブランチを切ったら）In Progress に移す
 - 終わったら Done に移す。仮説の issue は、人が閉じたときに Done にする（閉じるかは人が決める）
 - 管理用の issue（#86 など）は閉じない。Backlog に置いたままにする
 - 載せ方・移し方のコマンドは issue スキルにある
