@@ -18,3 +18,8 @@
 
 - `invalid_argument`
 - `internal`
+
+## 動作の詳細
+
+- `SetCursorPos` でカーソルを移動し、`SendInput` で左ボタンのダウン・アップを送る
+- 座標は物理ピクセル。起動時にプロセスを DPI 対応にしている

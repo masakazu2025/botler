@@ -28,3 +28,7 @@ job をプロセスツリーごと強制終了する。
 
 - `invalid_argument`
 - `not_found`：未知の ID
+
+## 動作の詳細
+
+- Job Object でプロセスツリーごと強制終了する

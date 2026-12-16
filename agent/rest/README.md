@@ -168,7 +168,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 
 ## tool
 
-「画面入力」が「使う」の tool は排他ロックを取って直列に実行し、それ以外はロックを待たずに実行する。どの tool も、引数が不正なら何も実行せずに `invalid_argument` を返す。動作の詳細は [Agent の README](../README.md) の「tool」を参照。
+「画面入力」が「使う」の tool は排他ロックを取って直列に実行し、それ以外はロックを待たずに実行する。どの tool も、引数が不正なら何も実行せずに `invalid_argument` を返す。引数・戻り値・エラー・動作の詳細は各ファイルを参照。
 
 | tool | 内容 | 画面入力 |
 |---|---|---|
@@ -180,6 +180,12 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 | [start_job](start_job.md) | 時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。 | — |
 | [job_status](job_status.md) | job の状態と、開始時からの出力を返す。 | — |
 | [stop_job](stop_job.md) | job をプロセスツリーごと強制終了する。 | — |
+
+## 並行実行
+
+- `POST /commands` で受けたコマンドは、1 つずつ goroutine で並行に処理する。結果はコマンドの `id` で対応づけるので、返る順は送った順とは限らない
+- 画面入力を使う tool（click・press_key・focus_window）は、Agent 内の 1 つの排他ロック（mutex）を取ってから実行する。画面入力は同時に 1 つしか動かない
+- どの tool が画面入力を使うかは `tools.go` の `screenInputTools` で決める
 
 ## ログ（stderr）
 
