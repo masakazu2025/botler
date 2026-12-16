@@ -1,8 +1,8 @@
-# REST の取り決め
+# REST API 仕様
 
-Agent は LAN の中の Server から HTTP で命令を受け、結果を Server の受け取り用 API に送り返す。Agent の受け口はこれだけ。画面の入力を使う tool は 1 つずつ動き（画面の入力の鍵）、それ以外は並列に動く。HTTP だけ（HTTPS は使えない）。LAN の中だけで使う。
+Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果受信エンドポイントに POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
 
-この取り決めは #82 で決め直した形。Agent と Server のコードは、まだこの形になっていない（#82 の手順 3 で、この取り決めからテストを書いて合わせる）。
+この仕様は #82 で改訂したもの。Agent と Server の実装はまだこの仕様に追従していない（#82 の手順 3 で、この仕様からテストを書いて合わせる）。
 
 ## 設定（botler.json の "rest"）
 
@@ -18,22 +18,24 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-| キー | 中身 |
+| キー | 内容 |
 |---|---|
-| `listen` | 受けるアドレス。IP アドレスとポート（ホスト名は不可） |
-| `token` | 16 文字以上、空白なし。受けるときも送るときも同じ。Server は、このトークンでどの Agent かを見分ける |
-| `allow` | 受け付ける相手の IP か CIDR の配列。空は不可 |
-| `result_url` | 結果の送り先。`http://` だけ |
+| `listen` | 待ち受けアドレス。IP アドレス:ポート（ホスト名は不可） |
+| `token` | Bearer トークン。16 文字以上、空白なし。受信・送信の両方で使う。Server はこのトークンで Agent を識別する |
+| `allow` | 接続を許可するクライアントの IP アドレスか CIDR の配列。空配列は不可 |
+| `result_url` | 結果の送信先 URL。`http://` のみ |
 
-- "rest" の節がなければ受け口がないので、何が要るかを stderr に出して終わる（exit 1）。
-- 節があって、どれかが欠けている・おかしいときは、何が悪いかを stderr に出して終わる。ポートは開かない。既定値で開くことはしない。
-- stdin は使わない。閉じても終わらない。
+- "rest" セクションがなければ、必要な設定を stderr に出力して終了する（exit 1）。
+- セクションがあり、キーの欠落・不正な値があれば、エラー内容を stderr に出力して終了する。ポートは開かない。デフォルト値で起動することはしない。
+- stdin は使わない。stdin が閉じても終了しない。
 
-## 受ける（Server → Agent）
+## 受信（Server → Agent）
 
-すべてのリクエストで、先に相手の IP を allow と照らし、なければ `403`（トークンは見ない）。次に `Authorization: Bearer <token>` を定数時間で照らし、違う・なければ `401`。どちらも何も実行しない。
+すべてのリクエストで、まず送信元 IP を `allow` と照合し、一致しなければ `403`（トークンは検証しない）。次に `Authorization: Bearer <token>` を定数時間比較で検証し、不一致・ヘッダーなしなら `401`。どちらの場合も何も実行しない。
 
 ### POST /commands
+
+リクエストボディ：
 
 ```json
 {
@@ -46,12 +48,15 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-- `id`：Server が付ける。1〜128 文字で、使える文字は `A-Z a-z 0-9 . _ - :`。Agent は中身を解釈せず、結果に同じものを付けて返す。
-- `tool`：tool の名前。下の「tool」にあるもの。
-- `arguments`：tool ごとの引数のオブジェクト。省略すると `{}`。
-- 本文は 1 MiB まで。
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `id` | string・必須 | Server が採番するコマンド ID。1〜128 文字、使用可能な文字は `A-Z a-z 0-9 . _ - :`。Agent は解釈せず、結果にそのまま入れて返す |
+| `tool` | string・必須 | tool 名。下の「tool」を参照 |
+| `arguments` | object・任意 | tool ごとの引数。省略時は `{}` |
 
-受け付けたら `202` で、本文は次のとおり。実行は裏で、結果は result_url に送る。
+リクエストボディの上限は 1 MiB。
+
+受け付けたら `202 Accepted` を返す。tool は非同期に実行し、結果は `result_url` に送る。
 
 ```json
 {
@@ -60,7 +65,7 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-断るときは、次の状態と本文で返し、何も実行しない。
+拒否する場合は、以下のステータスコードとエラーレスポンスを返し、何も実行しない。
 
 ```json
 {
@@ -71,24 +76,24 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-| 状態 | `code` | 場面 |
+| ステータス | `code` | 条件 |
 |---|---|---|
-| 400 | `invalid_argument` | JSON でない・id が使えない・知らない tool・本文が大きすぎる |
-| 401 | `unauthenticated` | トークンが違う・ない |
-| 403 | `permission_denied` | allow にない IP |
-| 404 | `not_found` | 知らない URL |
-| 405 | `unimplemented` | POST 以外 |
-| 409 | `already_exists` | 同じ id が実行中（終わったあとの同じ id は受ける） |
+| 400 | `invalid_argument` | JSON として不正・id が不正・未知の tool・ボディが上限超過 |
+| 401 | `unauthenticated` | トークンが不一致・Authorization ヘッダーなし |
+| 403 | `permission_denied` | 送信元 IP が `allow` にない |
+| 404 | `not_found` | 未知のパス |
+| 405 | `unimplemented` | POST 以外のメソッド |
+| 409 | `already_exists` | 同じ id のコマンドが実行中（実行が終わった id の再送は受け付ける） |
 
-状態と `code` の対応は、gRPC の状態と HTTP の状態の対応表に沿う（405 は表にないので、意味の近い `unimplemented`）。`message` は人が読む文で、形は決めない。
+ステータスコードと `code` の対応は、gRPC のステータスコードと HTTP ステータスの対応表に従う（405 は対応表にないため、意味の近い `unimplemented` とする）。`message` は人間向けの説明で、書式は規定しない。
 
-引数が悪いなど tool が失敗したときは 202 で受け、結果の `ok` を false にして返す。
+引数の不正など tool の実行時エラーは `202` で受け付け、結果の `ok` を `false` にして返す。
 
-## 返す（Agent → Server）
+## 送信（Agent → Server）
 
-`result_url` に POST する。`Authorization: Bearer <token>` と `Content-Type: application/json` を付ける。本文は JSON 1 つで、共通の封筒に包む。
+`result_url` に POST する。ヘッダーは `Authorization: Bearer <token>` と `Content-Type: application/json`。ボディは 1 つの JSON で、共通のエンベロープで包む。
 
-### 封筒
+### エンベロープ
 
 ```json
 {
@@ -98,21 +103,21 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
     "version": "0.1.0"
   },
   "body": {
-    "...": "type ごとの中身"
+    "...": "type ごとのペイロード"
   }
 }
 ```
 
-| キー | 中身 |
-|---|---|
-| `type` | `result`（tool の結果）か `started`（起動の知らせ） |
-| `sent_at` | 送った時刻。RFC 3339 で、ローカル時刻に時差を付ける。ミリ秒まで |
-| `agent.version` | Agent の版。ビルドで埋める。埋めていなければ `dev` |
-| `body` | `type` が `result` のときの結果。`started` のときは付けない |
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `type` | string | `result`（tool の実行結果）か `started`（起動通知） |
+| `sent_at` | string | 送信時刻。RFC 3339 形式、ローカル時刻＋タイムゾーンオフセット、ミリ秒まで |
+| `agent.version` | string | Agent のバージョン。ビルド時に埋め込む。未設定なら `dev` |
+| `body` | object | `type` が `result` のときのペイロード。`started` では省略 |
 
-### 結果（type: result）
+### 実行結果（type: result）
 
-成功：
+成功時：
 
 ```json
 {
@@ -127,7 +132,7 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-失敗：
+失敗時：
 
 ```json
 {
@@ -136,31 +141,31 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
   "ok": false,
   "error": {
     "code": "not_found",
-    "message": "一致する見えているウィンドウはない（title: メモ帳）"
+    "message": "一致する可視ウィンドウがない（title: メモ帳）"
   }
 }
 ```
 
-| キー | 中身 |
-|---|---|
-| `id`・`tool` | 命令と同じもの |
-| `ok` | 真偽値。true なら `data`、false なら `error` が付き、両方は付かない |
-| `data` | tool ごとの値（下の「tool」）。`ok` が true のときだけ |
-| `error.code` | 下の表のどれか。`tool` と組で読む |
-| `error.message` | 人が読む文。形は決めない |
-| `error.data` | 失敗しても途中までの値を返したいときだけ付く（exec_command の時間切れ） |
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `id`・`tool` | string | コマンドと同じ値 |
+| `ok` | boolean | `true` なら `data`、`false` なら `error` を持つ。両方を持つことはない |
+| `data` | object | tool ごとの戻り値（下の「tool」を参照）。`ok: true` のときのみ |
+| `error.code` | string | 下表のエラーコード。`tool` と組み合わせて解釈する |
+| `error.message` | string | 人間向けの説明。書式は規定しない |
+| `error.data` | object | 失敗時にも部分的な結果を返す場合のみ（exec_command のタイムアウト） |
 
 | `code` | 意味 |
 |---|---|
-| `invalid_argument` | 引数がおかしい（ない・型が違う・範囲の外・知らない値） |
-| `not_found` | 相手が見つからない（ウィンドウ・job） |
-| `failed_precondition` | 今の画面やシステムの状態では実行できない（ウィンドウが 2 つ以上に一致した・前面に出せなかった） |
-| `deadline_exceeded` | 時間切れ |
-| `internal` | Agent の中や OS の呼び出しが失敗した（SendInput・撮影・プロセスの起動など） |
+| `invalid_argument` | 引数が不正（欠落・型の不一致・範囲外・未知の値） |
+| `not_found` | 対象が見つからない（ウィンドウ・job） |
+| `failed_precondition` | 現在の画面・システムの状態では実行できない（ウィンドウが複数一致・フォアグラウンド化の失敗・job 数の上限） |
+| `deadline_exceeded` | タイムアウト |
+| `internal` | Agent 内部か OS API の呼び出しでのエラー（SendInput・画面キャプチャ・プロセス起動など） |
 
-### 起動の知らせ（type: started）
+### 起動通知（type: started）
 
-受け口を開けたあと 1 回だけ送る。`body` は付けない。
+ポートを開いた直後に 1 回だけ送る。`body` は省略する。
 
 ```json
 {
@@ -172,57 +177,57 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-届かなくても Agent は動き続ける。
+送信に失敗しても Agent は動作を続ける。
 
-### 送り直し
+### リトライ
 
-2xx が返らなければ（つながらない・タイムアウト・2xx 以外）、間をあけて送り直す。全部で 3 回（2 秒・10 秒あけて）。結果も起動の知らせも同じ。
+2xx 以外（接続失敗・タイムアウト・2xx 以外のステータス）の場合はリトライする。最大 3 回（間隔は 2 秒・10 秒）。実行結果・起動通知の両方に適用する。
 
-全部だめだったとき：
+すべて失敗した場合：
 
-- 結果は捨てる（取っておく動き・取りに来る API は今はない）。
-- 画像があれば、`screenshot.dir`（既定は exe の隣の `shots\`）にファイルで書く。名前は撮った時刻（`20261217-120005.100.png`）。
-- stderr に id・理由・書いたファイルを 1 行で出す。
+- 実行結果は破棄する（保持して再取得させる仕組みは今はない）。
+- 画像があれば `screenshot.dir`（デフォルトは exe と同じフォルダーの `shots\`）にファイルとして保存する。ファイル名はキャプチャ時刻（`20261217-120005.100.png`）。
+- stderr に id・失敗理由・保存したファイルを 1 行で出力する。
 
 ## tool
 
-画面の入力を使う（鍵を取る）のは click・press_key・focus_window。ほかは鍵を待たずに動く。どの tool も、引数がおかしければ何もせずに `invalid_argument` を返す。動きの細かいところは [README.md](README.md) の「tool」。
+画面入力を使う（排他ロックを取る）のは click・press_key・focus_window。それ以外はロックを待たずに実行する。どの tool も、引数が不正なら何も実行せずに `invalid_argument` を返す。動作の詳細は [README.md](README.md) の「tool」を参照。
 
 ### click
 
-画面の座標へ動かして左クリックする。
+指定座標にカーソルを移動して左クリックする。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `x`・`y` | 整数・必須 | 画面の座標（物理ピクセル） |
+| `x`・`y` | integer・必須 | スクリーン座標（物理ピクセル） |
 
 `data`：`{}`
 
-失敗：`invalid_argument`・`internal`
+エラー：`invalid_argument`・`internal`
 
 ### press_key
 
-キーを押して離す。
+キーを押して離す（キーダウン→キーアップ）。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `key` | 文字列・必須 | `VK_XX`（仮想キー名）か `0x01`〜`0xFE`。`+` でつなぐと組み合わせ（例 `VK_CONTROL+VK_A`）。書き方は README |
+| `key` | string・必須 | 仮想キーコード名（`VK_XX`）か 16 進（`0x01`〜`0xFE`）。`+` で連結すると修飾キーとの組み合わせ（例 `VK_CONTROL+VK_A`）。書式の詳細は README |
 
 `data`：`{}`
 
-失敗：`invalid_argument`（知らない VK 名など）・`internal`
+エラー：`invalid_argument`（未知の VK 名など）・`internal`
 
 ### focus_window
 
-見えているトップレベルのウィンドウを 1 つ選んで前面に出す。最小化されていれば元に戻す。
+可視のトップレベルウィンドウを 1 つ選び、フォアグラウンドにする。最小化されていれば元に戻す。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `title` | 文字列 | タイトルの一部。大文字・小文字は区別しない |
-| `pid` | 整数 | プロセス ID |
-| `process` | 文字列 | exe のファイル名（例 `notepad.exe`）。大文字・小文字は区別しない完全一致 |
+| `title` | string・任意 | ウィンドウタイトルの部分一致。大文字・小文字を区別しない |
+| `pid` | integer・任意 | プロセス ID |
+| `process` | string・任意 | 実行ファイル名（例 `notepad.exe`）。大文字・小文字を区別しない完全一致 |
 
-どれも省略できるが、1 つ以上は要る。指定したものすべてに当てはまるウィンドウを探す。
+いずれも任意だが、1 つ以上必須。指定した条件をすべて満たす（AND）ウィンドウを検索する。
 
 `data`：
 
@@ -234,17 +239,17 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-前面に出したウィンドウのタイトルの全体・プロセス ID・exe のファイル名。
+フォアグラウンドにしたウィンドウの完全なタイトル・プロセス ID・実行ファイル名。
 
-失敗：
-- `invalid_argument`：どれもない・空・型が違う
+エラー：
+- `invalid_argument`：条件が 1 つもない・空文字列・型の不一致
 - `not_found`：一致するウィンドウがない
-- `failed_precondition`：2 つ以上に一致した（取り違えを防ぐため前面に出さない。`message` に一致したタイトルの一覧）・前面に出せなかった
+- `failed_precondition`：複数のウィンドウが一致した（誤操作を防ぐためフォアグラウンドにしない。`message` に一致したタイトルの一覧）・フォアグラウンド化に失敗した
 - `internal`
 
 ### screenshot
 
-画面全体（モニターが複数なら仮想スクリーン全体）を 1 枚撮る。引数なし。
+画面全体（マルチモニターなら仮想スクリーン全体）をキャプチャする。引数なし。
 
 `data`：
 
@@ -255,23 +260,25 @@ Agent は LAN の中の Server から HTTP で命令を受け、結果を Server
 }
 ```
 
-- `taken_at`：撮った時刻（RFC 3339、ミリ秒まで）
-- `png`：PNG を base64 にしたもの。幅と高さは PNG から読む
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `taken_at` | string | キャプチャ時刻（RFC 3339、ミリ秒まで） |
+| `png` | string | PNG 画像の base64 エンコード。幅・高さは PNG のヘッダーから取得する |
 
-Agent はファイルに書かない（送れなかったときだけ書く。上の「送り直し」）。
+Agent はファイルに保存しない（送信がすべて失敗した場合のみ保存する。上の「リトライ」を参照）。
 
-失敗：`internal`
+エラー：`internal`
 
 ### exec_command
 
-Windows のコマンドを 1 つ実行し、終わるまで待つ。
+Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `command` | 文字列・必須 | 実行するコマンド。空・NUL 文字は断る |
-| `shell` | 文字列 | `cmd`（既定）か `powershell` |
-| `timeout_sec` | 整数 | 1〜600。既定 30 |
-| `max_output_bytes` | 整数 | stdout・stderr それぞれの上限。0〜1073741824（0 は上限なし）。既定 65536 |
+| `command` | string・必須 | 実行するコマンドライン。空文字列・NUL 文字を含むものは拒否 |
+| `shell` | string・任意 | `cmd`（デフォルト）か `powershell` |
+| `timeout_sec` | integer・任意 | 1〜600。デフォルト 30 |
+| `max_output_bytes` | integer・任意 | stdout・stderr それぞれの上限バイト数。0〜1073741824（0 は無制限）。デフォルト 65536 |
 
 `data`：
 
@@ -285,18 +292,18 @@ Windows のコマンドを 1 つ実行し、終わるまで待つ。
 }
 ```
 
-- 終了コードが 0 でなくても、実行できたなら `ok: true`
-- 出力は UTF-8 に直す（正しい UTF-8 ならそのまま、そうでなければ OEM コードページとして直す）
-- `*_omitted_bytes`：上限を超えたとき、先頭の半分と末尾の半分を残して省いたバイト数。省いていなければ 0
+- 終了コードが 0 以外でも、プロセスを実行できたなら `ok: true`
+- 出力は UTF-8 に変換する（有効な UTF-8 ならそのまま、そうでなければ OEM コードページとしてデコードする）
+- `*_omitted_bytes`：上限を超えた場合に、先頭と末尾を半分ずつ残して省略したバイト数。省略がなければ 0
 
-失敗：
+エラー：
 - `invalid_argument`
-- `deadline_exceeded`：時間切れ。子の木ごと止める。`error.data` にそれまでの出力（上の `data` から `exit_code` を除いたもの）
+- `deadline_exceeded`：タイムアウト。プロセスツリーごと強制終了する。`error.data` にそれまでの出力（上の `data` から `exit_code` を除いたもの）を入れる
 
 ```json
 {
   "code": "deadline_exceeded",
-  "message": "30 秒で時間切れ。プロセスを止めた",
+  "message": "30 秒でタイムアウト。プロセスを終了した",
   "data": {
     "stdout": "途中までの出力...",
     "stderr": "",
@@ -306,16 +313,16 @@ Windows のコマンドを 1 つ実行し、終わるまで待つ。
 }
 ```
 
-- `internal`：起動できない（powershell.exe が見つからないなど）
+- `internal`：プロセスを起動できない（powershell.exe が見つからないなど）
 
 ### start_job
 
-時間のかかる処理を、待たずに起動する。同時に動かせる job は 3 つまで。
+時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `kind` | 文字列・必須 | `exec_command` だけ |
-| `args` | オブジェクト・必須 | kind の引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（時間切れなし）か 1〜3600（既定 600）、`max_output_bytes` は 1〜1048576（0 は断る） |
+| `kind` | string・必須 | `exec_command` のみ |
+| `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否） |
 
 `data`：
 
@@ -325,20 +332,20 @@ Windows のコマンドを 1 つ実行し、終わるまで待つ。
 }
 ```
 
-`job_id` は 1 から増える整数。
+`job_id` は 1 から始まる連番の整数。
 
-失敗：
-- `invalid_argument`：知らない kind・画面の入力を使う kind・おかしい `args`
-- `failed_precondition`：すでに 3 つ動いている
-- `internal`：起動できない
+エラー：
+- `invalid_argument`：未知の kind・画面入力を使う kind・不正な `args`
+- `failed_precondition`：すでに 3 つの job が実行中
+- `internal`：プロセスを起動できない
 
 ### job_status
 
-job の状態と、始めからの出力を返す。
+job の状態と、開始時からの出力を返す。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `job_id` | 整数・必須 | start_job が返した番号 |
+| `job_id` | integer・必須 | start_job が返した ID |
 
 `data`：
 
@@ -355,21 +362,23 @@ job の状態と、始めからの出力を返す。
 }
 ```
 
-- `state`：`running`・`exited`・`timed_out`・`stopped`。`running` でなくなるのは出力を読み終えたあと
-- `exit_code`：`exited` のときだけ数。ほかは null
-- 出力は exec_command と同じ。動いているあいだは、そこまでの分
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `state` | string | `running`・`exited`・`timed_out`・`stopped`。`running` 以外になるのは出力をすべて読み終えた後 |
+| `exit_code` | integer / null | `exited` のときのみ整数。それ以外は `null` |
+| 出力 | | exec_command と同じ。実行中はその時点までの出力 |
 
-失敗：
+エラー：
 - `invalid_argument`
-- `not_found`：知らない番号（終わった job は新しいほうから 16 個まで覚え、古いものは消す）
+- `not_found`：未知の ID（終了した job は新しい順に 16 個まで保持し、古いものは破棄する）
 
 ### stop_job
 
-job を子の木ごと止める。
+job をプロセスツリーごと強制終了する。
 
-| 引数 | 型 | 中身 |
+| 引数 | 型 | 内容 |
 |---|---|---|
-| `job_id` | 整数・必須 | start_job が返した番号 |
+| `job_id` | integer・必須 | start_job が返した ID |
 
 `data`：
 
@@ -380,15 +389,15 @@ job を子の木ごと止める。
 }
 ```
 
-`state` は返すときの job の状態：
-- `stopped`：止めた
-- `exited`・`timed_out`：もう終わっていた
-- `running`：止める指示は出したが、待つ時間のうちに後始末が終わらなかった。job_status で見る
+`state` はレスポンス時点の job の状態：
+- `stopped`：終了させた
+- `exited`・`timed_out`：すでに終了していた
+- `running`：終了を指示したが、待機時間内に後処理が終わらなかった。job_status で確認する
 
-失敗：
+エラー：
 - `invalid_argument`
-- `not_found`：知らない番号
+- `not_found`：未知の ID
 
-## 記録（stderr）
+## ログ（stderr）
 
-受けたこと・断ったこと（IP・理由）・送れなかったこと・結果を送ったことを、1 行ずつ `botler agent: rest: ...` で出す。
+リクエストの受信・拒否（送信元 IP・理由）・送信の失敗・結果の送信を、1 行ずつ `botler agent: rest: ...` の形式で出力する。
