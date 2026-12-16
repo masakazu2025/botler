@@ -12,3 +12,12 @@
 - 1 つの作業につき 1 ブランチ・1 PR にする。決まりの直しは、作業とは別のブランチにする
 - issue のない作業（`bml.md`）は、PR の本文に「何を・なぜ・どう確かめたか」を書く。小さなものは、いくつかまとめて 1 PR にしてよい
 - 動作確認のためのものや、試しに作って捨てるものは `local/` に置き、git に入れない
+
+## GitHub Projects のボード
+
+- ボードは botler（Projects の 7）。列は Status の Backlog・ToDo・In Progress・Done
+- issue を立てたら、その場でボードに載せ、Status を Backlog（今は手を付けない）か ToDo（これから作業する）にする
+- 作業する段階になったら ToDo に、作業を始めたら（ブランチを切ったら）In Progress に移す
+- 終わったら Done に移す。仮説の issue は、人が閉じたときに Done にする（閉じるかは人が決める）
+- 管理用の issue（#86 など）は閉じない。Backlog に置いたままにする
+- 載せ方・移し方のコマンドは issue スキルにある

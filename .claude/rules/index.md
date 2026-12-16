@@ -3,7 +3,7 @@
 ## rule
 
 - `bml.md`：仮説・実験・作業の分け方と、Build–Measure–Learn の分担
-- `git.md`：git と GitHub
+- `git.md`：git と GitHub（ボードの列の移し方を含む）
 - `go110.md`：レガシー向けの Agent を Go 1.10 で書く。人の指示なしに tool を足さない（禁則）
 - `publish.md`：公開してよい内容
 - `rules.md`：決まりの置き方と育て方
@@ -13,7 +13,7 @@
 ## skill
 
 - `build`：Build（作業）の渡し方と返し方の型
-- `issue`：仮説（またはタスク）を issue にし、仮説のチェックリストを育てる手順と型
+- `issue`：仮説（またはタスク）を issue にし、仮説のチェックリストを育て、ボードに載せて列を移す手順と型
 - `hypothesis-docs`：仮説の記録（仮説・確かめ・学び）を残すフォルダーと型
 - `measure`：実験の Measure の渡し方と返し方の型
 - `unattended`：人がいない間に回す（上限で待って続ける・終わったらスリープ）
