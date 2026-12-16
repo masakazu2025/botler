@@ -6,6 +6,8 @@ LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_win
 
 ## tool
 
+引数と返す中身の取り決めは [REST.md](REST.md)。REST.md は #82 で新しい形に決め直したので、下の返す中身（isError・文で返す・run_steps など）とは食い違う。食い違うときは REST.md を正とする（#82 で README も合わせる）。
+
 - `click`：`x`, `y`（画面の座標・物理ピクセル）へ動かして左クリック
 - `press_key`：`key` を 1 回に 1 キー押して離す。書き方は 2 つだけ
   - `VK_XX`：Windows の仮想キー名（winuser.h の `VK_` 定数のうちキーボードのもの。例 `VK_F11`、`VK_RETURN`）。公式にはない `VK_A`〜`VK_Z`・`VK_0`〜`VK_9` も受ける
