@@ -2,32 +2,9 @@
 
 Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果受信エンドポイントに POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
 
+接続先・トークンなどの設定は [README.md](README.md) の「設定」を参照。
+
 この仕様は #82 で改訂したもの。Agent と Server の実装はまだこの仕様に追従していない（#82 の手順 3 で、この仕様からテストを書いて合わせる）。
-
-## 設定（botler.json の "rest"）
-
-```json
-"rest": {
-  "listen": "192.168.1.10:8750",
-  "token": "長いランダムな文字列",
-  "allow": [
-    "192.168.1.5",
-    "192.168.1.0/24"
-  ],
-  "result_url": "http://192.168.1.5:9000/results"
-}
-```
-
-| キー | 内容 |
-|---|---|
-| `listen` | 待ち受けアドレス。IP アドレス:ポート（ホスト名は不可） |
-| `token` | Bearer トークン。16 文字以上、空白なし。受信・送信の両方で使う。Server はこのトークンで Agent を識別する |
-| `allow` | 接続を許可するクライアントの IP アドレスか CIDR の配列。空配列は不可 |
-| `result_url` | 結果の送信先 URL。`http://` のみ |
-
-- "rest" セクションがなければ、必要な設定を stderr に出力して終了する（exit 1）。
-- セクションがあり、キーの欠落・不正な値があれば、エラー内容を stderr に出力して終了する。ポートは開かない。デフォルト値で起動することはしない。
-- stdin は使わない。stdin が閉じても終了しない。
 
 ## 受信（Server → Agent）
 
@@ -277,8 +254,8 @@ Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）
 |---|---|---|
 | `command` | string・必須 | 実行するコマンドライン。空文字列・NUL 文字を含むものは拒否 |
 | `shell` | string・任意 | `cmd`（デフォルト）か `powershell` |
-| `timeout_sec` | integer・任意 | 1〜600。デフォルト 30 |
-| `max_output_bytes` | integer・任意 | stdout・stderr それぞれの上限バイト数。0〜1073741824（0 は無制限）。デフォルト 65536 |
+| `timeout_sec` | integer・任意 | 1〜600。デフォルト 30（上限とデフォルトは設定で変更可） |
+| `max_output_bytes` | integer・任意 | stdout・stderr それぞれの上限バイト数。0〜1073741824（0 は無制限）。デフォルト 65536（上限とデフォルトは設定で変更可） |
 
 `data`：
 
@@ -317,12 +294,12 @@ Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）
 
 ### start_job
 
-時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで。
+時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
 
 | 引数 | 型 | 内容 |
 |---|---|---|
 | `kind` | string・必須 | `exec_command` のみ |
-| `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否） |
+| `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否）。上限とデフォルトは設定で変更可 |
 
 `data`：
 
@@ -336,7 +313,7 @@ Windows のコマンドを 1 つ実行し、終了まで待つ（同期実行）
 
 エラー：
 - `invalid_argument`：未知の kind・画面入力を使う kind・不正な `args`
-- `failed_precondition`：すでに 3 つの job が実行中
+- `failed_precondition`：同時実行数の上限に達している
 - `internal`：プロセスを起動できない
 
 ### job_status
@@ -370,7 +347,7 @@ job の状態と、開始時からの出力を返す。
 
 エラー：
 - `invalid_argument`
-- `not_found`：未知の ID（終了した job は新しい順に 16 個まで保持し、古いものは破棄する）
+- `not_found`：未知の ID（終了した job は新しい順に 16 個（設定で変更可）まで保持し、古いものは破棄する）
 
 ### stop_job
 

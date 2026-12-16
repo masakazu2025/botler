@@ -85,6 +85,10 @@ LAN の中の Server から HTTP の REST で `click`・`press_key`・`focus_win
 | `jobs.default_max_output_bytes` | 65536 | start_job の `max_output_bytes` を省いたときの値（1〜上限） |
 | `jobs.max_max_output_bytes` | 1048576 | start_job の `max_output_bytes` の上限（1 以上） |
 | `screenshot.dir` | `"shots"` | 画像の保存先。相対なら exe のフォルダーから、絶対（`D:\\pics` など。JSON では `\` を 2 つ書く）ならそのまま |
+| `rest.listen` | なし（必須） | 待ち受けアドレス。IP アドレス:ポート（ホスト名は不可） |
+| `rest.token` | なし（必須） | Bearer トークン。16 文字以上、空白なし。受信・送信の両方で使う。Server はこのトークンで Agent を識別する |
+| `rest.allow` | なし（必須） | 接続を許可するクライアントの IP アドレスか CIDR の配列。空配列は不可 |
+| `rest.result_url` | なし（必須） | 結果の送信先 URL。`http://` のみ |
 | `run_steps.max_steps` | 100 | run_steps の手順の数の上限（1 以上） |
 | `run_steps.max_wait_ms` | 10000 | `wait_ms` の上限（0 以上） |
 
