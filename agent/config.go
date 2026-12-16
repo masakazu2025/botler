@@ -35,13 +35,7 @@ type jobsConfig struct {
 }
 
 type screenshotConfig struct {
-	Dir           string `json:"dir"`    // 相対なら実行ファイルのフォルダーから
-	Method        string `json:"method"` // "auto" か "gdi"
-	MinIntervalMS int    `json:"min_interval_ms"`
-	MaxIntervalMS int    `json:"max_interval_ms"`
-	MaxDurationS  int    `json:"max_duration_sec"`
-	MaxCount      int    `json:"max_count"`
-	MemoryLimitMB int    `json:"memory_limit_mib"`
+	Dir string `json:"dir"` // 相対なら実行ファイルのフォルダーから
 }
 
 type stepsConfig struct {
@@ -62,7 +56,7 @@ func defaultConfig() config {
 	return config{
 		ExecCommand: execConfig{30, 600, 65536, 1 << 30},
 		Jobs:        jobsConfig{3, 16, 600, 3600, 65536, 1 << 20},
-		Screenshot:  screenshotConfig{"shots", "auto", 10, 60000, 3600, 600, 256},
+		Screenshot:  screenshotConfig{"shots"},
 		RunSteps:    stepsConfig{100, 10000},
 	}
 }
@@ -219,18 +213,6 @@ func (c config) validate() []string {
 	if strings.TrimSpace(s.Dir) == "" {
 		bad(k+"dir", "空にはできない（保存先のフォルダー。相対なら exe のフォルダーから）")
 	}
-	if s.Method != "auto" && s.Method != "gdi" {
-		bad(k+"method", "%q は書けない（\"auto\" か \"gdi\"）", s.Method)
-	}
-	okMin := atLeast(k+"min_interval_ms", s.MinIntervalMS, 1)
-	if atLeast(k+"max_interval_ms", s.MaxIntervalMS, 1) && okMin && s.MaxIntervalMS < s.MinIntervalMS {
-		bad(k+"max_interval_ms", "%d は min_interval_ms（%d）より小さい", s.MaxIntervalMS, s.MinIntervalMS)
-	}
-	atLeast(k+"max_duration_sec", s.MaxDurationS, shotMinDurationS)
-	atLeast(k+"max_count", s.MaxCount, 1)
-	if atLeast(k+"memory_limit_mib", s.MemoryLimitMB, 1) && s.MemoryLimitMB > 1<<20 {
-		bad(k+"memory_limit_mib", "%d は大きすぎる（%d 以下）", s.MemoryLimitMB, 1<<20)
-	}
 
 	st := c.RunSteps
 	k = "run_steps."
@@ -256,12 +238,6 @@ func applyConfig(c config) {
 	jobLimits = makeJobLimits()
 
 	shotDirSetting = c.Screenshot.Dir
-	shotMethod = c.Screenshot.Method
-	shotMinIntervalMS = c.Screenshot.MinIntervalMS
-	shotMaxIntervalMS = c.Screenshot.MaxIntervalMS
-	shotMaxDurationS = c.Screenshot.MaxDurationS
-	shotMaxCount = c.Screenshot.MaxCount
-	shotMemLimit = int64(c.Screenshot.MemoryLimitMB) << 20
 
 	maxSteps = c.RunSteps.MaxSteps
 	maxWaitMS = c.RunSteps.MaxWaitMS

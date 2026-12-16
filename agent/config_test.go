@@ -67,15 +67,13 @@ func TestConfigExampleIsDefault(t *testing.T) {
 }
 
 func TestConfigPartial(t *testing.T) {
-	c, err := parseConfig([]byte(`{"jobs":{"max_running":5},"screenshot":{"method":"gdi","dir":"D:\\pics","memory_limit_mib":64}}`))
+	c, err := parseConfig([]byte(`{"jobs":{"max_running":5},"screenshot":{"dir":"D:\\pics"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := defaultConfig()
 	want.Jobs.MaxRunning = 5
-	want.Screenshot.Method = "gdi"
 	want.Screenshot.Dir = `D:\pics`
-	want.Screenshot.MemoryLimitMB = 64
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("一部だけ変える：%+v", c)
 	}
@@ -85,7 +83,7 @@ func TestConfigFull(t *testing.T) {
 	c, err := parseConfig([]byte(`{
 		"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":0,"max_max_output_bytes":1000},
 		"jobs":{"max_running":1,"max_finished":2,"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80},
-		"screenshot":{"dir":"x","method":"gdi","min_interval_ms":20,"max_interval_ms":2000,"max_duration_sec":30,"max_count":50,"memory_limit_mib":16},
+		"screenshot":{"dir":"x"},
 		"run_steps":{"max_steps":7,"max_wait_ms":0}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +91,7 @@ func TestConfigFull(t *testing.T) {
 	want := config{
 		execConfig{5, 50, 0, 1000},
 		jobsConfig{1, 2, 7, 70, 8, 80},
-		screenshotConfig{"x", "gdi", 20, 2000, 30, 50, 16},
+		screenshotConfig{"x"},
 		stepsConfig{7, 0},
 		nil,
 	}
@@ -126,13 +124,6 @@ func TestConfigBad(t *testing.T) {
 		{`{"jobs":{"default_max_output_bytes":0}}`, "jobs.default_max_output_bytes：0"},
 		{`{"jobs":{"default_max_output_bytes":1048577}}`, "jobs.default_max_output_bytes：1048577 は上限"},
 		{`{"screenshot":{"dir":"  "}}`, "screenshot.dir：空"},
-		{`{"screenshot":{"method":"dxgi"}}`, `screenshot.method："dxgi"`},
-		{`{"screenshot":{"method":""}}`, "screenshot.method"},
-		{`{"screenshot":{"min_interval_ms":0}}`, "screenshot.min_interval_ms：0"},
-		{`{"screenshot":{"min_interval_ms":70000}}`, "screenshot.max_interval_ms：60000 は min_interval_ms（70000）より小さい"},
-		{`{"screenshot":{"max_duration_sec":0}}`, "screenshot.max_duration_sec：0"},
-		{`{"screenshot":{"max_count":0}}`, "screenshot.max_count：0"},
-		{`{"screenshot":{"memory_limit_mib":0}}`, "screenshot.memory_limit_mib：0"},
 		{`{"run_steps":{"max_steps":0}}`, "run_steps.max_steps：0"},
 		{`{"run_steps":{"max_wait_ms":-1}}`, "run_steps.max_wait_ms：-1"},
 	}
@@ -190,42 +181,15 @@ func TestConfigJobLimitsTakeEffect(t *testing.T) {
 			t.Errorf("%s：%v", in, err)
 		}
 	}
-	// 連射の job の timeout の既定値と上限も job と同じ
-	s, err := parseShotArgs(json.RawMessage(`{"interval_ms":100}`))
-	if err != nil || s.timeoutSec != 7 {
-		t.Errorf("連射の timeout の既定値：%+v %v", s, err)
-	}
-	if _, err := parseShotArgs(json.RawMessage(`{"interval_ms":100,"timeout_sec":71}`)); err == nil {
-		t.Error("連射の timeout_sec の上限")
-	}
 }
 
-func TestConfigShotLimitsTakeEffect(t *testing.T) {
-	defer withConfig(t, `{"screenshot":{"min_interval_ms":20,"max_interval_ms":500,"max_duration_sec":5,"max_count":11}}`)()
-	for in, ok := range map[string]bool{
-		`{"interval_ms":20}`: true, `{"interval_ms":19}`: false, `{"interval_ms":500}`: true, `{"interval_ms":501}`: false,
-		`{"interval_ms":500,"duration_sec":5}`: true, `{"interval_ms":500,"duration_sec":6}`: false,
-		`{"interval_ms":500,"duration_sec":5,"timeout_sec":3600}`: true,
-		// 枚数：100ms で 1 秒 = 11 枚はよい、1.1 秒相当の 12 枚は断る
-		`{"interval_ms":100,"duration_sec":1}`: true, `{"interval_ms":50,"duration_sec":1}`: false,
-	} {
-		if _, err := parseShotArgs(json.RawMessage(in)); (err == nil) != ok {
-			t.Errorf("%s：%v", in, err)
+// 消した設定（連射と撮り方の設定）が書かれていたら、知らないキーとして起動をやめる。
+func TestConfigRemovedKeysRejected(t *testing.T) {
+	for _, k := range []string{"method", "min_interval_ms", "max_interval_ms", "max_duration_sec", "max_count"} {
+		_, err := parseConfig([]byte(`{"screenshot":{"` + k + `":1}}`))
+		if err == nil || !strings.Contains(err.Error(), "screenshot."+k+"：知らないキー") {
+			t.Errorf("%s：%v", k, err)
 		}
-	}
-	if d, hasInt, err := parseStepsShotInterval(json.RawMessage(`{"screenshot_interval_ms":19}`)); err == nil {
-		t.Errorf("run_steps の間隔も設定に従う：%v %v", d, hasInt)
-	}
-	if _, _, err := parseStepsShotInterval(json.RawMessage(`{"screenshot_interval_ms":500}`)); err != nil {
-		t.Error(err)
-	}
-	if shotMemLimit != 256<<20 {
-		// 設定に書いていないので既定値
-		t.Errorf("memory_limit_mib の既定値：%d", shotMemLimit)
-	}
-	applyConfig(func() config { c := defaultConfig(); c.Screenshot.MemoryLimitMB = 3; return c }())
-	if shotMemLimit != 3<<20 {
-		t.Errorf("memory_limit_mib：%d", shotMemLimit)
 	}
 }
 

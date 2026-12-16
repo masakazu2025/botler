@@ -251,31 +251,6 @@ func TestRestScreenshotSentInMemory(t *testing.T) {
 	if left := shotFiles(e.dir); len(left) != 0 {
 		t.Errorf("送れたのに shots に書かれた：%v", left)
 	}
-	if shotPool.use != 0 {
-		t.Errorf("メモリの数えが戻っていない：%d", shotPool.use)
-	}
-}
-
-func TestRestRunStepsShotsInMemory(t *testing.T) {
-	e := newRestEnv(t, []string{"127.0.0.1"})
-	defer e.close()
-	e.post(t, testToken, `{"id":"r1","tool":"run_steps","arguments":{"steps":[{"wait_ms":100}],"screenshot_interval_ms":20}}`)
-	e.waitSink(t)
-	r := e.sink.results[0]
-	if r.IsError || len(r.Shots) < 2 {
-		t.Fatalf("%+v", r)
-	}
-	for _, n := range r.Shots {
-		if !strings.Contains(n, "/") || e.sink.files[n] != "png" {
-			t.Errorf("%q が届かない", n)
-		}
-	}
-	if left := shotFiles(e.dir); len(left) != 0 {
-		t.Errorf("shots に書かれた：%v", left)
-	}
-	if shotPool.use != 0 {
-		t.Errorf("メモリの数えが戻っていない：%d", shotPool.use)
-	}
 }
 
 func TestRestFailedDeliveryDropsResultWritesShots(t *testing.T) {
@@ -298,9 +273,6 @@ func TestRestFailedDeliveryDropsResultWritesShots(t *testing.T) {
 	defer e.lmu.Unlock()
 	if last := e.logs[len(e.logs)-1]; !strings.Contains(last, "捨てた") || !strings.Contains(last, "s2") || !strings.Contains(last, filepath.Base(left[0])) {
 		t.Errorf("log %q", last)
-	}
-	if shotPool.use != 0 {
-		t.Errorf("メモリの数えが戻っていない：%d", shotPool.use)
 	}
 }
 

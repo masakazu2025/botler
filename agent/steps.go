@@ -137,68 +137,14 @@ func parseSteps(args json.RawMessage) ([]step, error) {
 	return steps, nil
 }
 
-// runSteps は手順を前から順に実行し、失敗したらそこで止める。連射の画像は mem に入れる（REST は必ず渡す）。
-func (s *server) runSteps(args json.RawMessage, mem *memShots) map[string]interface{} {
-	if mem == nil {
-		return toolResult("run_steps に失敗：画像の入れ物がない", true)
-	}
+// runSteps は手順を前から順に実行し、失敗したらそこで止める。
+func (s *server) runSteps(args json.RawMessage) map[string]interface{} {
 	steps, err := parseSteps(args)
 	if err != nil {
 		return toolResult("実行していない。"+err.Error(), true)
 	}
-	interval, withShots, err := parseStepsShotInterval(args)
-	if err != nil {
-		return toolResult("実行していない。"+err.Error(), true)
-	}
-	if !withShots {
-		text, isErr := s.runStepList(steps)
-		return toolResult(text, isErr)
-	}
-	// 裏で撮り続ける。撮るほうは入力の鍵を取らない。最初の 1 枚は手順を始める前に撮る
-	base := "run-" + time.Now().Format(shotTimeLayout)
-	run, serr := startShotRunTo(s.shooterOrReal(), base, interval, 0, shotMaxCount, mem)
-	if serr == nil {
-		<-run.first
-	}
 	text, isErr := s.runStepList(steps)
-	if serr != nil {
-		return toolResult(text+"\n画面は撮っていない："+serr.Error(), isErr)
-	}
-	run.kill()
-	run.finish()
-	return toolResult(text+"\n"+shotSummary(run), isErr)
-}
-
-// parseStepsShotInterval は省略可の screenshot_interval_ms を読む。
-func parseStepsShotInterval(args json.RawMessage) (time.Duration, bool, error) {
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(args, &obj) != nil {
-		return 0, false, nil
-	}
-	f, err := numArg(obj, "screenshot_interval_ms")
-	if err != nil {
-		return 0, false, err
-	}
-	if f == nil {
-		return 0, false, nil
-	}
-	d, err := parseShotInterval(f, "screenshot_interval_ms")
-	return d, err == nil, err
-}
-
-// shotSummary は run_steps の結果に足す、保存したフォルダーと枚数と各 1 枚のパス。
-func shotSummary(r *shotRun) string {
-	shots := r.list()
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "screenshots_prefix: %s\n", r.dir) // メモリのまま結果に添える（フォルダーは作らない）
-	fmt.Fprintf(&sb, "screenshots_count: %d\n%s", len(shots), r.counts())
-	if err := r.failure(); err != nil {
-		fmt.Fprintf(&sb, "screenshots_error: %v\n", err)
-	} else if r.counts().taken >= r.max {
-		fmt.Fprintf(&sb, "screenshots_note: %d 枚で撮るのを止めた（手順は続けた）\n", r.max)
-	}
-	sb.WriteString(shotLines(shots))
-	return strings.TrimRight(sb.String(), "\n")
+	return toolResult(text, isErr)
 }
 
 // runStepList は手順を前から順に実行し、失敗したらそこで止める。
