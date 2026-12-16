@@ -303,6 +303,22 @@ func (r *restServer) run(id, tool string, args []byte) {
 	mem.free()
 }
 
+// notifyStarted は起動の知らせ（tool が agent_started の結果）を裏で 1 回送る。命令の受け付けは待たせない。
+// 送り方は結果と同じ（deliver）。届かなくても Agent は動き続ける。
+func (r *restServer) notifyStarted(now time.Time) {
+	out := restResult{
+		ID:    "agent-started-" + now.Format("20060102-150405.000"),
+		Tool:  "agent_started",
+		Text:  "started",
+		Shots: []string{},
+	}
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		r.deliver(out, nil)
+	}()
+}
+
 // deliver は結果を result_url に multipart/form-data で送る。1 つ目のパート "result" が JSON、
 // 続けて画像ごとに "shot" のパート（メモリの PNG をそのまま流す）。
 // 2xx でなければ間をあけて送り直す。全部だめなら結果は捨て、画像を shots にファイルで書いて stderr に出す。

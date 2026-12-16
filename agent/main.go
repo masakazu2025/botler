@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 )
 
 func main() {
@@ -36,6 +37,7 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 開いた", cfg.Rest.Listen)
+	rs.notifyStarted(time.Now())
 	err = rs.httpServer(cfg.Rest.Listen).Serve(ln)
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 止まった：", err)
 	os.Exit(1)

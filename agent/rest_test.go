@@ -352,3 +352,26 @@ func TestRestExampleConfig(t *testing.T) {
 		t.Errorf("REST のサンプルが読めない：%v", err)
 	}
 }
+
+func TestRestNotifyStarted(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.rs.notifyStarted(time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local))
+	e.waitSink(t)
+	e.sink.mu.Lock()
+	defer e.sink.mu.Unlock()
+	if len(e.sink.results) != 1 {
+		t.Fatalf("知らせが %d 件", len(e.sink.results))
+	}
+	want := restResult{ID: "agent-started-20261216-120000.000", Tool: "agent_started", Text: "started", Shots: []string{}}
+	got := e.sink.results[0]
+	if got.ID != want.ID || got.Tool != want.Tool || got.IsError || got.Text != want.Text || len(got.Shots) != 0 {
+		t.Errorf("知らせの中身：%+v", got)
+	}
+	if !restIDOK(got.ID) {
+		t.Errorf("id に使えない文字：%s", got.ID)
+	}
+	if e.sink.auths[0] != "Bearer "+testToken {
+		t.Errorf("Authorization：%q", e.sink.auths[0])
+	}
+}
