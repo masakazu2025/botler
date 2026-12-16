@@ -9,6 +9,10 @@ import (
 )
 
 func main() {
+	if !acquireSingle() {
+		fmt.Fprintln(os.Stderr, "botler agent: もう 1 つ動いている。2 つ目は起動しない")
+		os.Exit(1)
+	}
 	cfg, err := loadConfig(configPath())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())
