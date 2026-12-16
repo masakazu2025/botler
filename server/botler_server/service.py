@@ -14,6 +14,7 @@ from .click_button import ButtonClicker, CallAgent, FontMemo
 from .config import ClickButtonConfig
 from .errors import AgentError, InvalidRequestError, NotFoundError, UnauthorizedError
 from .models import (
+    TOOL_AGENT_STARTED,
     TOOL_CLICK_BUTTON,
     TOOL_WAIT,
     CreateRunRequest,
@@ -145,7 +146,15 @@ class RunService:
         """Agent からの結果。待っている STEP があれば起こす。知らない id は False。
 
         待っている STEP の端末の token でなければ UnauthorizedError。
+        tool が agent_started なら、結果ではなく起動の知らせ。ログに出して True を返す。
         """
+        if msg.tool == TOOL_AGENT_STARTED:
+            terminal = self._terminals.find_by_token(bearer)
+            if terminal is None:
+                log.info("端末不明の Agent が起動した（id %s）", msg.id)
+            else:
+                log.info("端末 %s（%s）の Agent が起動した", terminal.name, terminal.terminal_id)
+            return True
         with self._lock:
             waiter = self._waiters.get(msg.id)
         if waiter is None:

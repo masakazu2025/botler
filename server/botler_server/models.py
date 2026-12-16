@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 TOOLS_TO_AGENT = ("click", "press_key", "focus_window")
+TOOL_AGENT_STARTED = "agent_started"  # Agent が起動したときの知らせ（/results に届く）
 TOOL_WAIT = "wait"
 TOOL_CLICK_BUTTON = "click_button"
 ALL_TOOLS = (*TOOLS_TO_AGENT, TOOL_WAIT, TOOL_CLICK_BUTTON)
