@@ -20,6 +20,7 @@ var (
 	procIsIconic           = user32.NewProc("IsIconic")
 	procShowWindowAsync    = user32.NewProc("ShowWindowAsync")
 	procGetWindowThreadPID = user32.NewProc("GetWindowThreadProcessId")
+	procMonitorFromPoint   = user32.NewProc("MonitorFromPoint")
 
 	procCreateSnapshot      = kernel32.NewProc("CreateToolhelp32Snapshot")
 	procProcess32First      = kernel32.NewProc("Process32FirstW")
@@ -91,6 +92,18 @@ func virtualScreen() (rect, error) {
 	return r, nil
 }
 
+// onMonitor は (x, y) がどれかのモニターの上か。MonitorFromPoint（MONITOR_DEFAULTTONULL）で確かめる。
+// POINT は値で渡すので、amd64 では 1 つの 64 ビット、386 では 2 つの 32 ビットの引数になる。
+func onMonitor(x, y int) bool {
+	var r uintptr
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		r, _, _ = procMonitorFromPoint.Call(uintptr(uint32(int32(x)))|uintptr(uint32(int32(y)))<<32, monitorDefaultToNull)
+	} else {
+		r, _, _ = procMonitorFromPoint.Call(uintptr(int32(x)), uintptr(int32(y)), monitorDefaultToNull)
+	}
+	return r != 0
+}
+
 func (realInput) Click(x, y int) error {
 	vs, err := virtualScreen()
 	if err != nil {
@@ -98,6 +111,10 @@ func (realInput) Click(x, y int) error {
 	}
 	if !vs.contains(x, y) {
 		return newCodedError(codeInvalidArgument, "座標 (%d, %d) が画面の外：x は %d〜%d、y は %d〜%d", x, y, vs.left, vs.left+vs.width-1, vs.top, vs.top+vs.height-1)
+	}
+	// 仮想スクリーンは全モニターを囲む長方形なので、大きさや位置の違うモニターの間に隙間ができる
+	if !onMonitor(x, y) {
+		return newCodedError(codeInvalidArgument, "座標 (%d, %d) にモニターがない（モニターの間の隙間）", x, y)
 	}
 	if r, _, e := procSetCursorPos.Call(uintptr(x), uintptr(y)); r == 0 {
 		return fmt.Errorf("SetCursorPos が失敗した：%v", e)
@@ -128,7 +145,8 @@ func sendKey(vk uint16, up bool) error {
 func (realInput) PressKey(k keyCombo) error { return sendCombo(k, sendKey) }
 
 const (
-	th32csSnapProcess = 0x2
+	th32csSnapProcess    = 0x2
+	monitorDefaultToNull = 0
 
 	swRestore   = 9
 	gaRootOwner = 3
