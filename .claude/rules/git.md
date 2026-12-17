@@ -28,6 +28,8 @@
 
 * force push はしない（main には絶対にしない）
 
+* spike のブランチは push しない（spike スキル）
+
 ## GitHub
 
 ### PR
@@ -56,6 +58,6 @@
 
 * 着手する段階になったら Todo に、ブランチを作成したら In Progress に変更する
 
-* 完了したら Done に変更する。仮説の issue は、人がクローズしたときに Done にする
+* issue をクローズすると、自動で Done になる。仮説の issue をクローズするかは人が決める
 
 * 管理用の issue（#86 など）はオープンのまま、Backlog に置く。クローズしない
