@@ -14,3 +14,6 @@
 
 ## 関連する仮説
 - スキャンコードも付けて送れば、Flutter のアプリでも Ctrl+A のような修飾キー付きの操作が効く
+
+## そのあと
+- #82 で、Agent から run_steps を消した。消す前のコードはタグ `ref/run-steps` に残っている。agent/LIMITS.md の run_steps の節も消した
