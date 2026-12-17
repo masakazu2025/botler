@@ -2,7 +2,7 @@
 
 ## rule
 
-- `docs.md`：ドキュメントの書き方（一般的な技術用語を使う）
+- `docs.md`：ドキュメントの書き方（一般的な技術用語を使う、`LIMITS.md` に書くこと）
 - `flow.md`：進め方（spike と本実装、BML の使いどころ、分担）
 - `git.md`：git と GitHub（ボードの列の移し方を含む）
 - `go110.md`：レガシー向けの Agent を Go 1.10 で書く。人の指示なしに tool を足さない（禁則）
@@ -15,8 +15,6 @@
 
 - `build`：Build（作業）の渡し方と返し方の型
 - `issue`：issue（spike・本実装・タスク・BML の仮説）の型と、プロジェクトに追加して Status を変更する手順
-- `hypothesis-docs`：仮説の記録（仮説・確かめ・学び）を残すフォルダーと型
-- `measure`：実験の Measure の渡し方と返し方の型
 - `spike`：spike を始め、結論を issue に残し、本実装の issue へ引き継ぐ手順
 - `unattended`：人がいない間に回す（上限で待って続ける・終わったらスリープ）
 
@@ -25,7 +23,6 @@
 - `build-go110`：Go 1.10 で Agent を作る
 - `build-server`：Python で Server を作る
 - `build-web`：React で Web を作る
-- `measure`：実験を仮説の測り方で確かめる
 
 ## hook
 
