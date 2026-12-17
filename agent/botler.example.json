@@ -15,9 +15,5 @@
   },
   "screenshot": {
     "dir": "shots"
-  },
-  "run_steps": {
-    "max_steps": 100,
-    "max_wait_ms": 10000
   }
 }

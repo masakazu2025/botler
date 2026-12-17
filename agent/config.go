@@ -38,16 +38,10 @@ type screenshotConfig struct {
 	Dir string `json:"dir"` // 相対なら実行ファイルのフォルダーから
 }
 
-type stepsConfig struct {
-	MaxSteps  int `json:"max_steps"`
-	MaxWaitMS int `json:"max_wait_ms"`
-}
-
 type config struct {
 	ExecCommand execConfig       `json:"exec_command"`
 	Jobs        jobsConfig       `json:"jobs"`
 	Screenshot  screenshotConfig `json:"screenshot"`
-	RunSteps    stepsConfig      `json:"run_steps"`
 	Rest        *restConfig      `json:"rest,omitempty"` // nil なら受け口がないので、起動しない
 }
 
@@ -57,7 +51,6 @@ func defaultConfig() config {
 		ExecCommand: execConfig{30, 600, 65536, 1 << 30},
 		Jobs:        jobsConfig{3, 16, 600, 3600, 65536, 1 << 20},
 		Screenshot:  screenshotConfig{"shots"},
-		RunSteps:    stepsConfig{100, 10000},
 	}
 }
 
@@ -85,7 +78,7 @@ func parseConfig(data []byte) (config, error) {
 	groups := []struct {
 		name string
 		dst  interface{}
-	}{{"exec_command", &c.ExecCommand}, {"jobs", &c.Jobs}, {"screenshot", &c.Screenshot}, {"run_steps", &c.RunSteps}}
+	}{{"exec_command", &c.ExecCommand}, {"jobs", &c.Jobs}, {"screenshot", &c.Screenshot}}
 	var probs []string
 	known := map[string]bool{}
 	for _, g := range groups {
@@ -120,7 +113,7 @@ func parseConfig(data []byte) (config, error) {
 	}
 	sort.Strings(unknown)
 	for _, k := range unknown {
-		probs = append(probs, k+"：知らないキー（exec_command・jobs・screenshot・run_steps・rest のどれか）")
+		probs = append(probs, k+"：知らないキー（exec_command・jobs・screenshot・rest のどれか）")
 	}
 	if len(probs) > 0 {
 		return c, fmt.Errorf("%s", strings.Join(probs, "\n"))
@@ -214,10 +207,6 @@ func (c config) validate() []string {
 		bad(k+"dir", "空にはできない（保存先のフォルダー。相対なら exe のフォルダーから）")
 	}
 
-	st := c.RunSteps
-	k = "run_steps."
-	atLeast(k+"max_steps", st.MaxSteps, 1)
-	atLeast(k+"max_wait_ms", st.MaxWaitMS, 0)
 	return probs
 }
 
@@ -238,9 +227,6 @@ func applyConfig(c config) {
 	jobLimits = makeJobLimits()
 
 	shotDirSetting = c.Screenshot.Dir
-
-	maxSteps = c.RunSteps.MaxSteps
-	maxWaitMS = c.RunSteps.MaxWaitMS
 }
 
 // loadConfig は path の設定を読む。ファイルがなければ既定値。

@@ -32,8 +32,6 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 | `rest.token` | なし（必須） | Bearer トークン。16 文字以上、空白なし。受信・送信の両方で使う。Server はこのトークンで Agent を識別する |
 | `rest.allow` | なし（必須） | 接続を許可するクライアントの IP アドレスか CIDR の配列。空配列は不可 |
 | `rest.result_url` | なし（必須） | 結果の送信先 URL。`http://` のみ |
-| `run_steps.max_steps` | 100 | run_steps の手順の数の上限（1 以上） |
-| `run_steps.max_wait_ms` | 10000 | `wait_ms` の上限（0 以上） |
 
 例（job を 5 つまで、保存先を別のフォルダーにする）：
 
@@ -48,7 +46,7 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 }
 ```
 
-内部の仕組みの定数（tool 名、状態名、時刻の書式、`run_steps` の最小値など）は設定にしない。
+内部の仕組みの定数（tool 名、状態名、時刻の書式など）は設定にしない。
 
 ## ビルド
 

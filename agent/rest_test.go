@@ -205,11 +205,16 @@ func TestRestAcceptAndDeliver(t *testing.T) {
 	}
 }
 
+// slowInput は Click に 300 ms かかる入力（動いている最中の tool を作るため）。
+type slowInput struct{ fakeInput }
+
+func (*slowInput) Click(x, y int) error { time.Sleep(300 * time.Millisecond); return nil }
+
 func TestRestDuplicateRunningID(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
-	e.rs.s.sleep = func(d time.Duration) { time.Sleep(300 * time.Millisecond) }
-	c, _ := e.post(t, testToken, `{"id":"w","tool":"run_steps","arguments":{"steps":[{"wait_ms":1}]}}`)
+	e.rs.s.input = &slowInput{}
+	c, _ := e.post(t, testToken, `{"id":"w","tool":"click","arguments":{"x":1,"y":1}}`)
 	if c != 202 {
 		t.Fatal(c)
 	}
