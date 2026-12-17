@@ -2,8 +2,8 @@
 
 ## rule
 
-- `bml.md`：仮説・実験・作業の分け方と、Build–Measure–Learn の分担
 - `docs.md`：ドキュメントの書き方（一般的な技術用語を使う）
+- `flow.md`：進め方（spike と本実装、BML の使いどころ、分担）
 - `git.md`：git と GitHub（ボードの列の移し方を含む）
 - `go110.md`：レガシー向けの Agent を Go 1.10 で書く。人の指示なしに tool を足さない（禁則）
 - `publish.md`：公開してよい内容
