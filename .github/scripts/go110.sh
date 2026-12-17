@@ -7,7 +7,7 @@
 #   GO110 に Go 1.10 の go のパスを渡す（ないときは PATH の go）
 #   --short は、対話できるデスクトップの画面が要るテスト（testing.Short() で飛ばすもの）を外す
 #
-# 実行すること：gofmt（Go 1.10 のもの）・go vet・go test と go build（32 ビットと 64 ビットの両方）
+# 実行すること：gofmt（Go 1.10 のもの）・import の向き（agent-layers.sh）・go vet・go test と go build（32 ビットと 64 ビットの両方）
 set -euo pipefail
 
 go=${GO110:-go}
@@ -19,6 +19,7 @@ if ! "$go" version | grep -q ' go1\.10[. ]'; then
   exit 1
 fi
 
+scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dest="$work/src/botler"
@@ -44,6 +45,8 @@ if [ -n "$unformatted" ]; then
   echo "$unformatted" >&2
   exit 1
 fi
+
+bash "$scripts/agent-layers.sh" "$go"
 
 for arch in amd64 386; do
   echo "== GOARCH=$arch"

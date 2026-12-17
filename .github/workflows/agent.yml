@@ -2,10 +2,10 @@ name: agent
 
 on:
   pull_request:
-    paths: [agent/**, .gitattributes, .github/scripts/go110.sh, .github/workflows/agent.yml]
+    paths: [agent/**, .gitattributes, .github/scripts/go110.sh, .github/scripts/agent-layers.sh, .github/workflows/agent.yml]
   push:
     branches: [main]
-    paths: [agent/**, .gitattributes, .github/scripts/go110.sh, .github/workflows/agent.yml]
+    paths: [agent/**, .gitattributes, .github/scripts/go110.sh, .github/scripts/agent-layers.sh, .github/workflows/agent.yml]
 
 jobs:
   go110:
