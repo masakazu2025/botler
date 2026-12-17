@@ -102,9 +102,9 @@ token は、登録・更新で受けるだけで、一覧・取得では返さ�
   - フォントは、最初の `click_button` で候補（`fonts` × `size_min`〜`size_max`）を総当たりして 1 通りに決め、その run の間だけ覚えて、以後はそれだけで探す。決めるときは、その run の `click_button` の名前（先頭が今の名前）で票を取る。暗い配色は白黒を反して照らす
   - STEP の `text`：成功は `clicked (x, y)`・`score`・`shots`（撮った回数）・`found_ms`（見つけるまで）・`font`・`font_decide_ms`（決めた STEP だけ）。失敗は `not found`・最高点と位置・`shots`・`elapsed_ms`・`font`
 - `GET /api/runs/<run_id>`：`terminal_id`・`state`（running・succeeded・failed）と、STEP ごとの `state`（pending・running・succeeded・failed・skipped）・`text`・`error`。知らない run_id は 404
-- `POST /results`：Agent の結果の受け口（`Authorization: Bearer <token>`、multipart・chunked）。token は、結果の id（`<run_id>-NN…`）を待っている run の端末の token と同じでなければ 401。待っている STEP がない id（知らない run など）は、どれかの端末の token なら 200 `unknown`。`tool` が `agent_started` のものは、Agent が起動した知らせで、結果の待ち合わせには回さず、ログに端末名を出して 200 `accepted`（token が端末に当たらなければ端末不明としてログに出す）
+- `POST /results`：Agent の結果を受けるエンドポイント（`Authorization: Bearer <token>`。chunked も受ける）。本文は JSON 1 つのエンベロープ（`type`・`sent_at`・`agent.version`・`body`。形は Agent の [REST API 仕様](../agent/rest/README.md)）。token は、結果の id（`<run_id>-NN…`）を待っている run の端末の token と同じでなければ 401。待っている STEP がない id（知らない run など）は、どれかの端末の token なら 200 `unknown`。`type` が `started` のものは、Agent が起動した知らせで、結果の待ち合わせには回さず、ログに端末名を出して 200 `accepted`
 
-悪い入力は 400 で `{"error": {"code": "...", "message": "..."}}`。STEP が失敗（Agent が `is_error`・202 以外・つながらない・時間切れ。click_button は timeout_ms を過ぎても見つからない）すると、残りは skipped で run は failed になる。
+悪い入力は 400 で `{"error": {"code": "...", "message": "..."}}`。STEP が失敗（Agent の結果の `ok` が偽・202 以外・つながらない・時間切れ。click_button は timeout_ms を過ぎても見つからない）すると、残りは skipped で run は failed になる。
 
 ## 確かめ
 

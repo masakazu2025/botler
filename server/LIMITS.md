@@ -3,7 +3,9 @@
 ## シナリオを流す
 
 - run（流したシナリオと結果）はメモリに持つだけ。Server を止めると消え、古い run を消す仕組みもない（#40）
-- Agent から届いた画像（shot のパート）は、最初の 1 枚だけを読む（click_button が使う）。ほかの STEP では使わない（#40・#39）
+- Agent から届いた画像（screenshot の `data.png`）は click_button だけが使う。ほかの STEP では使わない（#40・#39）
+- STEP `focus_window` は `title` だけを受ける。Agent の `pid`・`process` では絞れない（#97）
+- Agent の起動の知らせ（`type: started`）は、端末を登録する前に届くと 401 になり、Agent は 3 回送って捨てる。Agent より先に端末を登録する（#97）
 - STEP の結果を待ちきれずに失敗にしたあとで届いた結果は、知らない id として警告を出すだけ。Agent 側ではその STEP が実行され終わっている場合がある（#40）
 - tool は click・press_key・focus_window・wait・click_button だけ（#40・#39）
 
