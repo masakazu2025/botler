@@ -1,3 +1,6 @@
+import base64
+import json
+
 import pytest
 
 from tests.conftest import AGENT_URL, TID, TOKEN, wait_until
@@ -23,7 +26,7 @@ def test_run_sends_in_order(client, agent):
     assert body["state"] == "succeeded"
     assert [s["state"] for s in body["steps"]] == ["succeeded"] * 4
     assert [s["index"] for s in body["steps"]] == [1, 2, 3, 4]
-    assert body["steps"][0]["text"] == "focus_window done"
+    assert body["steps"][0]["text"] == "{}"
     assert body["steps"][2]["error"] is None
     # wait は Agent に送らない。id は <run_id>-<NN>
     assert agent.sent == [
@@ -120,9 +123,24 @@ def test_unknown_run(client):
     assert r.get_json()["error"]["code"] == "not_found"
 
 
+def envelope(rtype="result", **body):
+    d = {"type": rtype, "sent_at": "2026-12-17T12:00:00.000+09:00", "agent": {"version": "0.1.0"}}
+    if body:
+        d["body"] = body
+    return d
+
+
+def ok_body(rid, tool="click", data=None):
+    return envelope(id=rid, tool=tool, ok=True, data=data if data is not None else {})
+
+
+def auth(token=TOKEN):
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_results_auth(client):
     for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": TOKEN}):
-        r = client.post("/results", headers=headers, data={"result": "{}"})
+        r = client.post("/results", headers=headers, json=ok_body("x"))
         assert r.status_code == 401
 
 
@@ -170,47 +188,112 @@ def test_results_need_the_token_of_the_runs_terminal(client, agent, terminals):
         "run_id"
     ]
     assert wait_until(lambda: len(agent.sent) == 1)
-    form = {"result": f'{{"id": "{rid}-01", "tool": "click", "is_error": false, "text": "x"}}'}
+    form = ok_body(f"{rid}-01")
     # 別の端末の token では受けない（run は進まない）
-    r = client.post("/results", headers={"Authorization": f"Bearer {other}"}, data=form)
+    r = client.post("/results", headers=auth(other), json=form)
     assert r.status_code == 401
     assert client.get(f"/api/runs/{rid}").get_json()["state"] == "running"
     # run の端末の token なら受ける
-    r = client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data=form)
+    r = client.post("/results", headers=auth(), json=form)
     assert r.status_code == 200 and r.get_json()["state"] == "accepted"
     assert wait_until(lambda: done(client, rid))
 
 
 def test_results_unknown_id_is_2xx(client):
-    r = client.post(
-        "/results",
-        headers={"Authorization": f"Bearer {TOKEN}"},
-        data={
-            "result": '{"id": "zzz", "tool": "click", "is_error": false, "text": "", "shots": []}'
-        },
-    )
+    r = client.post("/results", headers=auth(), json=ok_body("zzz"))
     assert r.status_code == 200
-    assert r.get_json()["state"] == "unknown"
+    assert r.get_json() == {"id": "zzz", "state": "unknown"}
 
 
-def test_results_bad_body(client):
-    r = client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"x": "1"})
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        [],
+        {},
+        {"type": "other", "sent_at": "t", "agent": {"version": "1"}},
+        {"type": "started", "agent": {"version": "1"}},
+        {"type": "started", "sent_at": 1, "agent": {"version": "1"}},
+        {"type": "started", "sent_at": "t"},
+        {"type": "started", "sent_at": "t", "agent": {"version": 1}},
+        {"type": "result", "sent_at": "t", "agent": {"version": "1"}},
+        {"type": "result", "sent_at": "t", "agent": {"version": "1"}, "body": []},
+        {"type": "result", "sent_at": "t", "agent": {"version": "1"}, "body": {"tool": "c"}},
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": 1, "tool": "c"},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": "yes"},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": True},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": True, "data": []},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": False},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": False, "error": {"code": "internal"}},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "c", "ok": False, "error": {"code": 1, "message": "m"}},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "screenshot", "ok": True, "data": {}},
+        },
+        {
+            "type": "result",
+            "sent_at": "t",
+            "agent": {"version": "1"},
+            "body": {"id": "a", "tool": "screenshot", "ok": True, "data": {"png": "!!!"}},
+        },
+    ],
+)
+def test_results_bad_envelope(client, body):
+    r = client.post("/results", headers=auth(), json=body)
+    assert r.status_code == 400
+    assert r.get_json()["error"]["code"] == "invalid_request"
+
+
+def test_results_not_json(client):
+    r = client.post("/results", headers=auth(), data={"x": "1"})
     assert r.status_code == 400
 
 
-STARTED = (
-    '{"id": "agent-started-20261216-120000.000", "tool": "agent_started",'
-    ' "is_error": false, "text": "started", "shots": []}'
-)
+STARTED = envelope("started")
 
 
 def test_agent_started_is_logged(client, caplog):
     with caplog.at_level("INFO", logger="botler_server"):
-        r = client.post(
-            "/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"result": STARTED}
-        )
+        r = client.post("/results", headers=auth(), json=STARTED)
     assert r.status_code == 200
-    assert r.get_json() == {"id": "agent-started-20261216-120000.000", "state": "accepted"}
+    assert r.get_json() == {"state": "accepted"}
     assert any("の Agent が起動した" in m and TID in m for m in caplog.messages)
 
 
@@ -220,16 +303,60 @@ def test_agent_started_does_not_touch_waiting_step(client, agent):
         "run_id"
     ]
     assert wait_until(lambda: len(agent.sent) == 1)
-    r = client.post(
-        "/results", headers={"Authorization": f"Bearer {TOKEN}"}, data={"result": STARTED}
-    )
+    r = client.post("/results", headers=auth(), json=STARTED)
     assert r.status_code == 200
     assert client.get(f"/api/runs/{rid}").get_json()["state"] == "running"
-    form = {"result": f'{{"id": "{rid}-01", "tool": "click", "is_error": false, "text": "x"}}'}
-    client.post("/results", headers={"Authorization": f"Bearer {TOKEN}"}, data=form)
+    client.post("/results", headers=auth(), json=ok_body(f"{rid}-01"))
     assert wait_until(lambda: done(client, rid))
 
 
 def test_agent_started_wrong_token_is_401(client):
-    r = client.post("/results", headers={"Authorization": "Bearer wrong"}, data={"result": STARTED})
+    r = client.post("/results", headers=auth("wrong"), json=STARTED)
     assert r.status_code == 401
+
+
+def test_results_error_fails_the_step(client, agent):
+    agent.silent_tools.add("click")
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS[1:2]}).get_json()[
+        "run_id"
+    ]
+    assert wait_until(lambda: len(agent.sent) == 1)
+    body = envelope(
+        id=f"{rid}-01",
+        tool="click",
+        ok=False,
+        error={"code": "invalid_argument", "message": "x が範囲外"},
+    )
+    r = client.post("/results", headers=auth(), json=body)
+    assert r.status_code == 200 and r.get_json()["state"] == "accepted"
+    assert wait_until(lambda: done(client, rid))
+    run = client.get(f"/api/runs/{rid}").get_json()
+    step = run["steps"][0]
+    assert run["state"] == "failed" and step["state"] == "failed"
+    assert step["error"] == "invalid_argument: x が範囲外"
+    assert step["text"] == "invalid_argument: x が範囲外"
+
+
+def test_results_data_becomes_step_text(client, agent):
+    agent.silent_tools.add("click")
+    rid = client.post("/api/runs", json={"terminal_id": TID, "steps": STEPS[1:2]}).get_json()[
+        "run_id"
+    ]
+    assert wait_until(lambda: len(agent.sent) == 1)
+    client.post("/results", headers=auth(), json=ok_body(f"{rid}-01", data={"title": "メモ帳"}))
+    assert wait_until(lambda: done(client, rid))
+    step = client.get(f"/api/runs/{rid}").get_json()["steps"][0]
+    assert json.loads(step["text"]) == {"title": "メモ帳"}
+
+
+def test_results_screenshot_png_is_decoded(client, service):
+    raw = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
+    seen = []
+    real = service.receive_result
+    service.receive_result = lambda msg, bearer: (seen.append(msg), real(msg, bearer))[1]
+    data = {"taken_at": "2026-12-17T12:00:05.100+09:00", "png": base64.b64encode(raw).decode()}
+    r = client.post("/results", headers=auth(), json=ok_body("s-1", "screenshot", data))
+    assert r.status_code == 200
+    res = seen[0].result
+    assert res.shot == raw
+    assert json.loads(res.text) == {**data, "png": f"<png {len(raw)} bytes>"}

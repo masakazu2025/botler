@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 TOOLS_TO_AGENT = ("click", "press_key", "focus_window")
-TOOL_AGENT_STARTED = "agent_started"  # Agent が起動したときの知らせ（/results に届く）
 TOOL_WAIT = "wait"
 TOOL_CLICK_BUTTON = "click_button"
 ALL_TOOLS = (*TOOLS_TO_AGENT, TOOL_WAIT, TOOL_CLICK_BUTTON)
@@ -51,13 +50,27 @@ class RunView:
 
 @dataclass(frozen=True)
 class ResultMessage:
-    """Agent が /results に送る result パートの中身。"""
+    """/results の type: result の body（tool の実行結果）。"""
 
     id: str
     tool: str
-    is_error: bool
-    text: str
-    shot: bytes | None = None  # 結果に付いた最初の画像（PNG）
+    ok: bool
+    data: dict[str, Any] = field(default_factory=dict)  # ok のときの戻り値
+    error_code: str | None = None  # ok でないときのエラーコード
+    error_message: str | None = None
+    error_data: dict[str, Any] | None = None
+    shot: bytes | None = None  # screenshot の data.png をデコードした PNG
+    text: str = ""  # STEP の記録に残す文字列（成功なら data の JSON、失敗なら "<code>: <message>"）
+
+
+@dataclass(frozen=True)
+class AgentMessage:
+    """/results に届くエンベロープ。type が started のとき result はない。"""
+
+    type: str  # "result" | "started"
+    sent_at: str
+    agent_version: str
+    result: ResultMessage | None = None
 
 
 # repository が持つ可変の記録

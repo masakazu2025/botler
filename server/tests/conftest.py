@@ -6,7 +6,7 @@ import pytest
 from botler_server.api import create_app
 from botler_server.errors import AgentError
 from botler_server.mockapp_keymap import MockappKeymapReader
-from botler_server.models import CreateTerminalRequest, ResultMessage, Terminal
+from botler_server.models import AgentMessage, CreateTerminalRequest, ResultMessage, Terminal
 from botler_server.repository import InMemoryRunRepository
 from botler_server.service import RunService
 from botler_server.terminal_repository import SqlTerminalRepository, create_sqlite_engine
@@ -57,7 +57,19 @@ class FakeAgent:
         if tool == "screenshot" and self.screens:
             shot = self.screens[min(self.shots_taken, len(self.screens) - 1)]
             self.shots_taken += 1
-        msg = ResultMessage(command_id, tool, is_error, f"{tool} done", shot)
+        if is_error:
+            res = ResultMessage(
+                command_id,
+                tool,
+                False,
+                {},
+                "internal",
+                f"{tool} failed",
+                text=f"internal: {tool} failed",
+            )
+        else:
+            res = ResultMessage(command_id, tool, True, {}, shot=shot, text="{}")
+        msg = AgentMessage("result", "2026-12-17T12:00:00.000+09:00", "dev", res)
         assert self.service is not None
         threading.Thread(
             target=self.service.receive_result, args=(msg, terminal.token if terminal else TOKEN)

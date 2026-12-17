@@ -14,9 +14,9 @@ from .click_button import ButtonClicker, CallAgent, FontMemo
 from .config import ClickButtonConfig
 from .errors import AgentError, InvalidRequestError, NotFoundError, UnauthorizedError
 from .models import (
-    TOOL_AGENT_STARTED,
     TOOL_CLICK_BUTTON,
     TOOL_WAIT,
+    AgentMessage,
     CreateRunRequest,
     CreateRunResponse,
     ResultMessage,
@@ -142,28 +142,29 @@ class RunService:
         tokens += self._terminals.tokens()
         return any(hmac.compare_digest(bearer.encode(), t.encode()) for t in tokens)
 
-    def receive_result(self, msg: ResultMessage, bearer: str) -> bool:
-        """Agent からの結果。待っている STEP があれば起こす。知らない id は False。
+    def receive_result(self, msg: AgentMessage, bearer: str) -> bool:
+        """Agent からの通知。待っている STEP があれば起こす。知らない id は False。
 
         待っている STEP の端末の token でなければ UnauthorizedError。
-        tool が agent_started なら、結果ではなく起動の知らせ。ログに出して True を返す。
+        type が started なら、結果ではなく起動の知らせ。ログに出して True を返す。
         """
-        if msg.tool == TOOL_AGENT_STARTED:
+        if msg.result is None:
             terminal = self._terminals.find_by_token(bearer)
             if terminal is None:
-                log.info("端末不明の Agent が起動した（id %s）", msg.id)
+                log.info("端末不明の Agent が起動した（version %s）", msg.agent_version)
             else:
                 log.info("端末 %s（%s）の Agent が起動した", terminal.name, terminal.terminal_id)
             return True
+        result = msg.result
         with self._lock:
-            waiter = self._waiters.get(msg.id)
+            waiter = self._waiters.get(result.id)
         if waiter is None:
-            log.warning("知らない結果 id を受けた: %s", msg.id)
+            log.warning("知らない結果 id を受けた: %s", result.id)
             return False
         event, box, token = waiter
         if not hmac.compare_digest(bearer.encode(), token.encode()):
             raise UnauthorizedError("この結果を送ってよい端末のトークンでない")
-        box.append(msg)
+        box.append(result)
         event.set()
         return True
 
@@ -219,7 +220,7 @@ class RunService:
         if error is not None:
             return error, ""
         assert msg is not None
-        if msg.is_error:
+        if not msg.ok:
             return msg.text or "Agent が失敗を返した", msg.text
         return None, msg.text
 
