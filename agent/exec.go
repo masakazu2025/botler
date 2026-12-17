@@ -166,24 +166,19 @@ func decodeCapLive(c capOut, live bool, oem func([]byte) string) string {
 		decodeOutput(c.tail, true, live, oem)
 }
 
-func formatExecResult(r execResult, oem func([]byte) string) string {
-	var sb strings.Builder
-	if r.timedOut {
-		sb.WriteString("timed_out: true（時間切れでプロセスを止めた。出力はそれまでの分）\n")
-		sb.WriteString("exit_code: なし\n")
-	} else {
-		fmt.Fprintf(&sb, "exit_code: %d\n", r.exitCode)
+// execOutData は出力の 4 項目（stdout・stderr と、省いたバイト数）。
+func execOutData(r execResult, oem func([]byte) string) map[string]interface{} {
+	return map[string]interface{}{
+		"stdout":               decodeCap(r.stdout, oem),
+		"stderr":               decodeCap(r.stderr, oem),
+		"stdout_omitted_bytes": r.stdout.omitted,
+		"stderr_omitted_bytes": r.stderr.omitted,
 	}
-	if r.stdout.omitted > 0 {
-		fmt.Fprintf(&sb, "stdout_truncated: true（上限 %d バイト。先頭と末尾だけ、間の %d バイトを省いた）\n", r.maxOutput, r.stdout.omitted)
-	}
-	if r.stderr.omitted > 0 {
-		fmt.Fprintf(&sb, "stderr_truncated: true（上限 %d バイト。先頭と末尾だけ、間の %d バイトを省いた）\n", r.maxOutput, r.stderr.omitted)
-	}
-	sb.WriteString("--- stdout ---\n")
-	sb.WriteString(decodeCap(r.stdout, oem))
-	sb.WriteString("\n--- stderr ---\n")
-	sb.WriteString(decodeCap(r.stderr, oem))
-	sb.WriteString("\n")
-	return sb.String()
+}
+
+// execData は exec_command の data。
+func execData(r execResult, oem func([]byte) string) map[string]interface{} {
+	d := execOutData(r, oem)
+	d["exit_code"] = r.exitCode
+	return d
 }

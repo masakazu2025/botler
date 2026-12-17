@@ -12,7 +12,7 @@ func execTool(t *testing.T, args string) (string, bool) {
 	t.Helper()
 	s := &server{input: &fakeInput{}}
 	r := s.callTool("exec_command", json.RawMessage(args))
-	return r["content"].([]interface{})[0].(map[string]interface{})["text"].(string), r["isError"].(bool)
+	return toolText(r), !r.ok
 }
 
 func TestParseExecArgs(t *testing.T) {

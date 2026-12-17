@@ -301,14 +301,19 @@ func runCommand(a execArgs) (execResult, error) {
 	return res, nil
 }
 
-func (s *server) execCommand(args []byte) map[string]interface{} {
+func (s *server) execCommand(args []byte) toolOut {
 	a, err := parseExecArgs(args)
 	if err != nil {
-		return toolResult(err.Error(), true)
+		return toolInvalid(err.Error())
 	}
 	res, err := runCommand(a)
 	if err != nil {
-		return toolResult("exec_command に失敗："+err.Error(), true)
+		return toolInternal("exec_command に失敗：" + err.Error())
 	}
-	return toolResult(formatExecResult(res, oemToUTF8), res.timedOut)
+	if res.timedOut {
+		out := toolFail(codeDeadlineExceeded, fmt.Sprintf("%d 秒でタイムアウト。プロセスを終了した", a.timeoutSec))
+		out.errData = execOutData(res, oemToUTF8)
+		return out
+	}
+	return toolOK(execData(res, oemToUTF8))
 }

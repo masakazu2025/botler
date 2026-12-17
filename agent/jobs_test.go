@@ -10,8 +10,32 @@ import (
 	"unsafe"
 )
 
-func toolText(r map[string]interface{}) string {
-	return r["content"].([]interface{})[0].(map[string]interface{})["text"].(string)
+// toolText は結果を、確かめやすい行の形にする（key: value の行と、--- stdout --- などの区切り）。
+// 失敗のときは code と message を入れ、errData があればそれも同じ形で続ける。
+func toolText(r toolOut) string {
+	var sb strings.Builder
+	d := r.data
+	if !r.ok {
+		fmt.Fprintf(&sb, "code: %s\nmessage: %s\n", r.code, r.message)
+		if r.code == codeDeadlineExceeded {
+			sb.WriteString("timed_out: true\n")
+		}
+		d = r.errData
+	}
+	for _, k := range []string{"job_id", "state", "exit_code"} {
+		if v, ok := d[k]; ok && v != nil {
+			fmt.Fprintf(&sb, "%s: %v\n", k, v)
+		}
+	}
+	for _, k := range []string{"stdout", "stderr"} {
+		if n, _ := d[k+"_omitted_bytes"].(int64); n > 0 {
+			fmt.Fprintf(&sb, "%s_truncated: true\n", k)
+		}
+	}
+	if _, ok := d["stdout"]; ok {
+		fmt.Fprintf(&sb, "--- stdout ---\n%v\n--- stderr ---\n%v\n", d["stdout"], d["stderr"])
+	}
+	return sb.String()
 }
 
 func startJobArgs(command string, extra string) json.RawMessage {
@@ -22,7 +46,7 @@ func startJobArgs(command string, extra string) json.RawMessage {
 func mustStart(t *testing.T, s *server, command, extra string) int {
 	t.Helper()
 	r := s.callTool("start_job", startJobArgs(command, extra))
-	if r["isError"].(bool) {
+	if !r.ok {
 		t.Fatalf("start_job に失敗：%s", toolText(r))
 	}
 	var id int
@@ -35,7 +59,7 @@ func mustStart(t *testing.T, s *server, command, extra string) int {
 func status(t *testing.T, s *server, id int) string {
 	t.Helper()
 	r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if r["isError"].(bool) {
+	if !r.ok {
 		t.Fatalf("job_status に失敗：%s", toolText(r))
 	}
 	return toolText(r)
@@ -78,7 +102,7 @@ func TestStartJobRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := s.callTool("start_job", json.RawMessage(c))
-		if !r["isError"].(bool) {
+		if r.ok {
 			t.Errorf("断るはず：%s", c)
 		}
 	}
@@ -97,7 +121,7 @@ func TestJobLimit(t *testing.T) {
 		ids = append(ids, mustStart(t, s, "ping -n 30 127.0.0.1", ""))
 	}
 	r := s.callTool("start_job", startJobArgs("echo 4", ""))
-	if !r["isError"].(bool) || !strings.Contains(toolText(r), "3 個") {
+	if r.ok || !strings.Contains(toolText(r), "3 個") {
 		t.Errorf("4 つ目は上限の数つきで断るはず：%v", r)
 	}
 	stopAll(s, ids...)
@@ -131,11 +155,11 @@ func TestJobStatusRunningToExited(t *testing.T) {
 func TestJobStatusUnknown(t *testing.T) {
 	s := &server{input: &fakeInput{}}
 	for _, tool := range []string{"job_status", "stop_job"} {
-		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); !r["isError"].(bool) {
-			t.Errorf("%s：知らない番号は isError のはず", tool)
+		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.ok {
+			t.Errorf("%s：知らない番号は 失敗のはず", tool)
 		}
-		if r := s.callTool(tool, json.RawMessage(`{}`)); !r["isError"].(bool) {
-			t.Errorf("%s：job_id なしは isError のはず", tool)
+		if r := s.callTool(tool, json.RawMessage(`{}`)); r.ok {
+			t.Errorf("%s：job_id なしは 失敗のはず", tool)
 		}
 	}
 }
@@ -172,7 +196,7 @@ func TestStopJobKillsTree(t *testing.T) {
 		t.Fatalf("孫が見えない：%s", count())
 	}
 	r := s.callTool("stop_job", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if r["isError"].(bool) || !strings.Contains(toolText(r), "stopped") {
+	if !r.ok || !strings.Contains(toolText(r), "stopped") {
 		t.Fatalf("stop_job：%v", r)
 	}
 	st := status(t, s, id)
@@ -182,10 +206,10 @@ func TestStopJobKillsTree(t *testing.T) {
 	if c := count(); !strings.Contains(c, "\n0\n") {
 		t.Errorf("子の木が残っている：%s", c)
 	}
-	// すでに終わっている job への stop は isError にしない
+	// すでに終わっている job への stop は 失敗にしない
 	r = s.callTool("stop_job", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if r["isError"].(bool) {
-		t.Errorf("終わった job の stop は isError にしない：%v", r)
+	if !r.ok {
+		t.Errorf("終わった job の stop は 失敗にしない：%v", r)
 	}
 }
 
@@ -235,8 +259,8 @@ func TestFinishedJobsKept(t *testing.T) {
 			t.Errorf("job %d：覚えている=%v、期待 %v", id, known, want)
 		}
 	}
-	if r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, ids[0]))); !r["isError"].(bool) {
-		t.Error("消えた番号は知らない番号として isError のはず")
+	if r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, ids[0]))); r.ok {
+		t.Error("消えた番号は知らない番号として 失敗のはず")
 	}
 }
 
@@ -288,7 +312,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("画面の入力を待たされた")
 	}
-	if r := s.callTool("job_status", json.RawMessage(`{"job_id":1}`)); !r["isError"].(bool) {
+	if r := s.callTool("job_status", json.RawMessage(`{"job_id":1}`)); r.ok {
 		t.Error("job_status は待たずに（知らない番号として）返るはず")
 	}
 	close(f.release)
@@ -328,15 +352,15 @@ func (g *gateInput) FocusWindow(title string) (string, error) {
 	return title, nil
 }
 
-// 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callToolMem は並列に呼べる）。
+// 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callTool は並列に呼べる）。
 func TestToolsParallel(t *testing.T) {
 	f := &gateInput{enter: make(chan string, 16), release: make(chan struct{})}
 	s := &server{input: f}
-	done := make(chan map[string]interface{}, 1)
+	done := make(chan toolOut, 1)
 	go func() { done <- s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)) }()
 	<-f.enter
 	r := s.callTool("exec_command", json.RawMessage(`{"command":"echo par"}`))
-	if r["isError"].(bool) || !strings.Contains(toolText(r), "par") {
+	if !r.ok || !strings.Contains(toolText(r), "par") {
 		t.Fatalf("鍵を待たずに返るはず：%v", r)
 	}
 	select {
@@ -345,7 +369,7 @@ func TestToolsParallel(t *testing.T) {
 	default:
 	}
 	close(f.release)
-	if r := <-done; r["isError"].(bool) {
+	if r := <-done; !r.ok {
 		t.Fatalf("%v", r)
 	}
 }
@@ -386,7 +410,7 @@ func TestJobLimitFreedWhenBodyExits(t *testing.T) {
 	ok := false
 	for i := 0; i < 40 && !ok; i++ {
 		r := s.callTool("start_job", startJobArgs("echo fourth", ""))
-		if !r["isError"].(bool) {
+		if r.ok {
 			ok = true
 			fmt.Sscanf(toolText(r), "job_id: %d", &id4)
 			break
