@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"botler/agent/config"
 )
 
 const testToken = "0123456789abcdefXYZ"
@@ -113,8 +115,8 @@ func newRestEnv(t *testing.T, allow []string) *restEnv {
 	}
 	e := &restEnv{dir: dir, sink: newSink()}
 	e.sts = httptest.NewServer(e.sink)
-	s := &server{input: &fakeInput{}, shooter: &fakeShooter{}, shotDir: dir}
-	rs, err := newRestServer(s, restConfig{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"})
+	s := &server{cfg: config.Default(), input: &fakeInput{}, shooter: &fakeShooter{}, shotDir: dir}
+	rs, err := newRestServer(s, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +488,7 @@ func TestRestRetryThenSuccess(t *testing.T) {
 	if left := shotFiles(e.dir); len(left) != 0 {
 		t.Errorf("送れたのに保存した：%v", left)
 	}
-	if rs, err := newRestServer(&server{}, restConfig{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
+	if rs, err := newRestServer(&server{cfg: config.Default()}, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
 		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || restSendAttempts != 3 {
 		t.Errorf("既定のリトライ：%v %v", rs, err)
 	}
@@ -500,44 +502,6 @@ func TestRestUnreachableResultURL(t *testing.T) {
 	e.rs.wg.Wait()
 	if len(shotFiles(e.dir)) != 1 {
 		t.Errorf("オフラインのとき shots に書かれていない")
-	}
-}
-
-func TestRestConfig(t *testing.T) {
-	good := `{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["192.168.1.5","192.168.1.0/24"],"result_url":"http://192.168.1.5:9000/results"}`
-	c, err := parseConfig([]byte(`{"rest":` + good + `}`))
-	if err != nil || c.Rest == nil || c.Rest.Listen != "192.168.1.10:8750" {
-		t.Fatalf("%v %+v", err, c.Rest)
-	}
-	if c, err := parseConfig([]byte(`{}`)); err != nil || c.Rest != nil {
-		t.Errorf("rest がなければ開かない：%v %+v", err, c.Rest)
-	}
-	for _, tc := range []struct{ body, want string }{
-		{`{}`, "rest.listen"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":[],"result_url":"http://a:1/"}`, "rest.allow"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","result_url":"http://a:1/"}`, "rest.allow"},
-		{`{"listen":"192.168.1.10:8750","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.token"},
-		{`{"listen":"192.168.1.10:8750","token":"short","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.token"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"]}`, "rest.result_url"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"https://a:1/"}`, "rest.result_url"},
-		{`{"listen":"8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.listen"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["nope"],"result_url":"http://a:1/"}`, "rest.allow"},
-		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"http://a:1/","x":1}`, "rest.x：知らないキー"},
-	} {
-		_, err := parseConfig([]byte(`{"rest":` + tc.body + `}`))
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s：%v", tc.body, err)
-		}
-	}
-}
-
-func TestRestExampleConfig(t *testing.T) {
-	data, err := ioutil.ReadFile("botler.rest.example.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, err := parseConfig(data); err != nil || c.Rest == nil {
-		t.Errorf("REST のサンプルが読めない：%v", err)
 	}
 }
 

@@ -11,89 +11,23 @@ import (
 	"io/ioutil"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"botler/agent/config"
 )
 
 // REST の受け口。取り決めは rest/README.md。tool は callTool で動かす（画面の入力の鍵・並列のルールは tools.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
-	restMinTokenLen  = 16
 	restMaxBodyBytes = 1 << 20
 	restMaxIDLen     = 128
 	restSendAttempts = 3
 )
-
-type restConfig struct {
-	Listen    string   `json:"listen"`
-	Token     string   `json:"token"`
-	Allow     []string `json:"allow"`
-	ResultURL string   `json:"result_url"`
-}
-
-// validate は欠けているものとおかしいものを、キーごとに 1 行にして返す。
-func (rc restConfig) validate() []string {
-	var probs []string
-	bad := func(key, format string, a ...interface{}) {
-		probs = append(probs, "rest."+key+"："+fmt.Sprintf(format, a...))
-	}
-	if rc.Listen == "" {
-		bad("listen", "ない（受けるアドレス。例 \"192.168.1.10:8750\"）")
-	} else if host, port, err := net.SplitHostPort(rc.Listen); err != nil || net.ParseIP(host) == nil || port == "" {
-		bad("listen", "%q は書けない（IP アドレスとポート。例 \"192.168.1.10:8750\"）", rc.Listen)
-	} else if n, err := net.LookupPort("tcp", port); err != nil || n < 1 {
-		bad("listen", "ポート %q が使えない", port)
-	}
-	if rc.Token == "" {
-		bad("token", "ない（%d 文字以上の長いランダムな文字列）", restMinTokenLen)
-	} else if len(rc.Token) < restMinTokenLen {
-		bad("token", "短すぎる（%d 文字以上）", restMinTokenLen)
-	} else if strings.ContainsAny(rc.Token, " \t\r\n") {
-		bad("token", "空白は含められない")
-	}
-	if len(rc.Allow) == 0 {
-		bad("allow", "ない、または空（受け付ける相手の IP か CIDR の配列）")
-	} else if _, err := parseAllow(rc.Allow); err != nil {
-		bad("allow", "%v", err)
-	}
-	if rc.ResultURL == "" {
-		bad("result_url", "ない（結果の送り先。例 \"http://192.168.1.5:9000/results\"）")
-	} else if u, err := url.Parse(rc.ResultURL); err != nil || u.Scheme != "http" || u.Host == "" || u.Hostname() == "" {
-		bad("result_url", "%q は書けない（http:// で始まる URL。https は使えない）", rc.ResultURL)
-	}
-	return probs
-}
-
-// parseAllow は IP か CIDR の一覧を、範囲の一覧にする。
-func parseAllow(list []string) ([]*net.IPNet, error) {
-	var nets []*net.IPNet
-	for _, a := range list {
-		a = strings.TrimSpace(a)
-		if strings.Contains(a, "/") {
-			_, n, err := net.ParseCIDR(a)
-			if err != nil {
-				return nil, fmt.Errorf("%q は CIDR として読めない", a)
-			}
-			nets = append(nets, n)
-			continue
-		}
-		ip := net.ParseIP(a)
-		if ip == nil {
-			return nil, fmt.Errorf("%q は IP でも CIDR でもない", a)
-		}
-		bits := 128
-		if ip4 := ip.To4(); ip4 != nil {
-			ip, bits = ip4, 32
-		}
-		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
-	}
-	return nets, nil
-}
 
 type restServer struct {
 	s         *server
@@ -111,11 +45,11 @@ type restServer struct {
 	wg      sync.WaitGroup // 実行・送信中のもの（テストが待つ）
 }
 
-func newRestServer(s *server, rc restConfig) (*restServer, error) {
-	if probs := rc.validate(); len(probs) > 0 {
+func newRestServer(s *server, rc config.Rest) (*restServer, error) {
+	if probs := rc.Validate(); len(probs) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
-	nets, _ := parseAllow(rc.Allow)
+	nets, _ := config.ParseAllow(rc.Allow)
 	return &restServer{
 		s:         s,
 		token:     sha256.Sum256([]byte(rc.Token)),

@@ -5,12 +5,14 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"botler/agent/config"
 	"time"
 )
 
 func execTool(t *testing.T, args string) (string, bool) {
 	t.Helper()
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	r := s.callTool("exec_command", json.RawMessage(args))
 	return toolText(r), !r.ok
 }
@@ -21,11 +23,11 @@ func TestParseExecArgs(t *testing.T) {
 		`{"command":"x","timeout_sec":601}`, `{"command":"x","timeout_sec":1.5}`,
 		`{"command":"x","max_output_bytes":-1}`, `{"command":"x","max_output_bytes":1.5}`, `{"command":"x","max_output_bytes":"a"}`}
 	for _, b := range bad {
-		if _, err := parseExecArgs(json.RawMessage(b)); err == nil {
+		if _, err := parseExecArgsWith(json.RawMessage(b), execCommandLimits(config.Default().ExecCommand)); err == nil {
 			t.Errorf("断るはず：%s", b)
 		}
 	}
-	a, err := parseExecArgs(json.RawMessage(`{"command":"dir"}`))
+	a, err := parseExecArgsWith(json.RawMessage(`{"command":"dir"}`), execCommandLimits(config.Default().ExecCommand))
 	if err != nil || a.shell != "cmd" || a.timeoutSec != 30 || a.maxOutput != 65536 {
 		t.Errorf("初期値：%+v %v", a, err)
 	}

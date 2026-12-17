@@ -302,7 +302,7 @@ func runCommand(a execArgs) (execResult, error) {
 }
 
 func (s *server) execCommand(args []byte) toolOut {
-	a, err := parseExecArgs(args)
+	a, err := parseExecArgsWith(args, execCommandLimits(s.cfg.ExecCommand))
 	if err != nil {
 		return toolInvalid(err.Error())
 	}

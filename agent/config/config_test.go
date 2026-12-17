@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"encoding/json"
@@ -10,40 +10,31 @@ import (
 	"testing"
 )
 
-// withConfig は設定を入れて、終わったら既定値に戻す。
-func withConfig(t *testing.T, json string) func() {
-	t.Helper()
-	c, err := parseConfig([]byte(json))
-	if err != nil {
-		t.Fatalf("設定が読めない：%v", err)
-	}
-	applyConfig(c)
-	return func() { applyConfig(defaultConfig()) }
-}
+const testToken = "0123456789abcdefXYZ"
 
 func TestConfigMissingFileIsDefault(t *testing.T) {
-	c, err := loadConfig(filepath.Join(os.TempDir(), "botler-no-such-dir", "botler.json"))
-	if err != nil || !reflect.DeepEqual(c, defaultConfig()) {
+	c, err := Load(filepath.Join(os.TempDir(), "botler-no-such-dir", "botler.json"))
+	if err != nil || !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("ファイルがなければ既定値：%v %+v", err, c)
 	}
 }
 
 func TestConfigEmptyObjectIsDefault(t *testing.T) {
 	for _, in := range []string{`{}`, " \n{ }\n", "\xef\xbb\xbf{}", `{"exec_command":{}}`} {
-		c, err := parseConfig([]byte(in))
-		if err != nil || !reflect.DeepEqual(c, defaultConfig()) {
+		c, err := Parse([]byte(in))
+		if err != nil || !reflect.DeepEqual(c, Default()) {
 			t.Errorf("%q：%v %+v", in, err, c)
 		}
 	}
 }
 
 func TestConfigExampleIsDefault(t *testing.T) {
-	data, err := ioutil.ReadFile("botler.example.json")
+	data, err := ioutil.ReadFile("../botler.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := parseConfig(data)
-	if err != nil || !reflect.DeepEqual(c, defaultConfig()) {
+	c, err := Parse(data)
+	if err != nil || !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("サンプルは今の既定値をすべて書いたもの：%v", err)
 	}
 	// 全部のキーを書いてある（足し忘れを防ぐ）
@@ -54,7 +45,7 @@ func TestConfigExampleIsDefault(t *testing.T) {
 		n += len(g)
 	}
 	want := 0
-	v := reflect.ValueOf(defaultConfig())
+	v := reflect.ValueOf(Default())
 	for i := 0; i < v.NumField(); i++ {
 		if v.Field(i).Kind() == reflect.Ptr {
 			continue // rest は既定値がなく、別のサンプル（botler.rest.example.json）に書く
@@ -67,11 +58,11 @@ func TestConfigExampleIsDefault(t *testing.T) {
 }
 
 func TestConfigPartial(t *testing.T) {
-	c, err := parseConfig([]byte(`{"jobs":{"max_running":5},"screenshot":{"dir":"D:\\pics"}}`))
+	c, err := Parse([]byte(`{"jobs":{"max_running":5},"screenshot":{"dir":"D:\\pics"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := defaultConfig()
+	want := Default()
 	want.Jobs.MaxRunning = 5
 	want.Screenshot.Dir = `D:\pics`
 	if !reflect.DeepEqual(c, want) {
@@ -80,17 +71,17 @@ func TestConfigPartial(t *testing.T) {
 }
 
 func TestConfigFull(t *testing.T) {
-	c, err := parseConfig([]byte(`{
+	c, err := Parse([]byte(`{
 		"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":0,"max_max_output_bytes":1000},
 		"jobs":{"max_running":1,"max_finished":2,"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80},
 		"screenshot":{"dir":"x"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := config{
-		execConfig{5, 50, 0, 1000},
-		jobsConfig{1, 2, 7, 70, 8, 80},
-		screenshotConfig{"x"},
+	want := Config{
+		ExecCommand{5, 50, 0, 1000},
+		Jobs{1, 2, 7, 70, 8, 80},
+		Screenshot{"x"},
 		nil,
 	}
 	if !reflect.DeepEqual(c, want) {
@@ -124,13 +115,13 @@ func TestConfigBad(t *testing.T) {
 		{`{"screenshot":{"dir":"  "}}`, "screenshot.dir：空"},
 	}
 	for _, c := range cases {
-		_, err := parseConfig([]byte(c.in))
+		_, err := Parse([]byte(c.in))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q：%q を含むエラーのはず：%v", c.in, c.want, err)
 		}
 	}
 	// 悪いキーが複数あれば全部出す
-	_, err := parseConfig([]byte(`{"jobs":{"max_running":0,"max_finished":0}}`))
+	_, err := Parse([]byte(`{"jobs":{"max_running":0,"max_finished":0}}`))
 	if err == nil || !strings.Contains(err.Error(), "jobs.max_running") || !strings.Contains(err.Error(), "jobs.max_finished") {
 		t.Errorf("悪いキーは全部出す：%v", err)
 	}
@@ -141,64 +132,56 @@ func TestConfigLoadBadFileNamesPath(t *testing.T) {
 	defer os.RemoveAll(dir)
 	p := filepath.Join(dir, "botler.json")
 	ioutil.WriteFile(p, []byte(`{"jobs":{"max_running":0}}`), 0666)
-	_, err := loadConfig(p)
+	_, err := Load(p)
 	if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "jobs.max_running") {
 		t.Errorf("ファイルの名前とキーが出る：%v", err)
-	}
-}
-
-func TestConfigExecLimitsTakeEffect(t *testing.T) {
-	defer withConfig(t, `{"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":1000,"max_max_output_bytes":2000}}`)()
-	a, err := parseExecArgs(json.RawMessage(`{"command":"x"}`))
-	if err != nil || a.timeoutSec != 5 || a.maxOutput != 1000 {
-		t.Errorf("既定値が変わる：%+v %v", a, err)
-	}
-	for in, ok := range map[string]bool{
-		`{"command":"x","timeout_sec":50}`: true, `{"command":"x","timeout_sec":51}`: false,
-		`{"command":"x","max_output_bytes":2000}`: true, `{"command":"x","max_output_bytes":2001}`: false,
-	} {
-		if _, err := parseExecArgs(json.RawMessage(in)); (err == nil) != ok {
-			t.Errorf("%s：%v", in, err)
-		}
-	}
-}
-
-func TestConfigJobLimitsTakeEffect(t *testing.T) {
-	defer withConfig(t, `{"jobs":{"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80}}`)()
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"x"}`), jobLimits)
-	if err != nil || a.timeoutSec != 7 || a.maxOutput != 8 {
-		t.Errorf("job の既定値：%+v %v", a, err)
-	}
-	for in, ok := range map[string]bool{
-		`{"command":"x","timeout_sec":70}`: true, `{"command":"x","timeout_sec":71}`: false,
-		`{"command":"x","max_output_bytes":80}`: true, `{"command":"x","max_output_bytes":81}`: false,
-	} {
-		if _, err := parseExecArgsWith(json.RawMessage(in), jobLimits); (err == nil) != ok {
-			t.Errorf("%s：%v", in, err)
-		}
 	}
 }
 
 // 消した設定（連射と撮り方の設定）が書かれていたら、知らないキーとして起動をやめる。
 func TestConfigRemovedKeysRejected(t *testing.T) {
 	for _, k := range []string{"method", "min_interval_ms", "max_interval_ms", "max_duration_sec", "max_count"} {
-		_, err := parseConfig([]byte(`{"screenshot":{"` + k + `":1}}`))
+		_, err := Parse([]byte(`{"screenshot":{"` + k + `":1}}`))
 		if err == nil || !strings.Contains(err.Error(), "screenshot."+k+"：知らないキー") {
 			t.Errorf("%s：%v", k, err)
 		}
 	}
 }
 
-func TestConfigShotDir(t *testing.T) {
-	defer withConfig(t, `{"screenshot":{"dir":"pics"}}`)()
-	s := &server{}
-	exe, _ := os.Executable()
-	if got, want := s.shotsRoot(), filepath.Join(filepath.Dir(exe), "pics"); got != want {
-		t.Errorf("相対は exe のフォルダーから：%s", got)
+func TestRestConfig(t *testing.T) {
+	good := `{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["192.168.1.5","192.168.1.0/24"],"result_url":"http://192.168.1.5:9000/results"}`
+	c, err := Parse([]byte(`{"rest":` + good + `}`))
+	if err != nil || c.Rest == nil || c.Rest.Listen != "192.168.1.10:8750" {
+		t.Fatalf("%v %+v", err, c.Rest)
 	}
-	abs := filepath.Join(os.TempDir(), "botler-abs")
-	applyConfig(func() config { c := defaultConfig(); c.Screenshot.Dir = abs; return c }())
-	if got := s.shotsRoot(); got != abs {
-		t.Errorf("絶対はそのまま：%s", got)
+	if c, err := Parse([]byte(`{}`)); err != nil || c.Rest != nil {
+		t.Errorf("rest がなければ開かない：%v %+v", err, c.Rest)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`{}`, "rest.listen"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":[],"result_url":"http://a:1/"}`, "rest.allow"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","result_url":"http://a:1/"}`, "rest.allow"},
+		{`{"listen":"192.168.1.10:8750","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.token"},
+		{`{"listen":"192.168.1.10:8750","token":"short","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.token"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"]}`, "rest.result_url"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"https://a:1/"}`, "rest.result_url"},
+		{`{"listen":"8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"http://a:1/"}`, "rest.listen"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["nope"],"result_url":"http://a:1/"}`, "rest.allow"},
+		{`{"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"http://a:1/","x":1}`, "rest.x：知らないキー"},
+	} {
+		_, err := Parse([]byte(`{"rest":` + tc.body + `}`))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s：%v", tc.body, err)
+		}
+	}
+}
+
+func TestRestExampleConfig(t *testing.T) {
+	data, err := ioutil.ReadFile("../botler.rest.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Parse(data); err != nil || c.Rest == nil {
+		t.Errorf("REST のサンプルが読めない：%v", err)
 	}
 }

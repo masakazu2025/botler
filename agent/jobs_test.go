@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"botler/agent/config"
 	"time"
 	"unsafe"
 )
@@ -85,7 +87,7 @@ func stopAll(s *server, ids ...int) {
 }
 
 func TestStartJobRefusals(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	cases := []string{
 		`{"kind":"click","args":{"x":1,"y":2}}`,
 		`{"kind":"nope","args":{}}`,
@@ -115,7 +117,7 @@ func TestStartJobRefusals(t *testing.T) {
 }
 
 func TestJobLimit(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	var ids []int
 	for i := 0; i < 3; i++ {
 		ids = append(ids, mustStart(t, s, "ping -n 30 127.0.0.1", ""))
@@ -134,7 +136,7 @@ func TestJobLimit(t *testing.T) {
 }
 
 func TestJobStatusRunningToExited(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	id := mustStart(t, s, "echo first& ping -n 3 127.0.0.1 >nul& echo second& echo err 1>&2& exit /b 7", "")
 	st := status(t, s, id)
 	if !strings.Contains(st, "state: running\n") || strings.Contains(st, "exit_code") {
@@ -156,7 +158,7 @@ func TestJobStatusRunningToExited(t *testing.T) {
 }
 
 func TestJobStatusUnknown(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	for _, tool := range []string{"job_status", "stop_job"} {
 		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.ok || r.code != codeNotFound {
 			t.Errorf("%s：知らない番号は not_found のはず：%+v", tool, r)
@@ -168,7 +170,7 @@ func TestJobStatusUnknown(t *testing.T) {
 }
 
 func TestJobTruncate(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	id := mustStart(t, s, "powershell -NoProfile -Command \"1..2000 | % { 'line' + $_ }\"", `,"max_output_bytes":200`)
 	st := waitState(t, s, id, "exited")
 	if !strings.Contains(st, "stdout_truncated: true") || !strings.Contains(st, "を省いた") {
@@ -183,7 +185,7 @@ func TestJobTruncate(t *testing.T) {
 }
 
 func TestStopJobKillsTree(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	// cmd の下に孫（ping）がいる。ping -n 78 で見分ける
 	id := mustStart(t, s, "cmd /c ping -n 78 127.0.0.1", "")
 	count := func() string {
@@ -217,7 +219,7 @@ func TestStopJobKillsTree(t *testing.T) {
 }
 
 func TestJobTimedOut(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	id := mustStart(t, s, "echo before& ping -n 30 127.0.0.1", `,"timeout_sec":1`)
 	st := waitState(t, s, id, "timed_out")
 	if !strings.Contains(st, "before") {
@@ -226,7 +228,7 @@ func TestJobTimedOut(t *testing.T) {
 }
 
 func TestThreeJobsNoMixup(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	toks := []string{"AAAA", "BBBB", "CCCC"}
 	var ids []int
 	for i, tk := range toks {
@@ -247,9 +249,9 @@ func TestThreeJobsNoMixup(t *testing.T) {
 }
 
 func TestFinishedJobsKept(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	var ids []int
-	for i := 0; i < maxFinishedJobs+3; i++ {
+	for i := 0; i < config.Default().Jobs.MaxFinished+3; i++ {
 		id := mustStart(t, s, "echo x", "")
 		waitState(t, s, id, "exited")
 		ids = append(ids, id)
@@ -279,7 +281,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 		}
 	}
 	f := &gateInput{enter: make(chan string, 16), release: make(chan struct{})}
-	s := &server{input: f}
+	s := &server{cfg: config.Default(), input: f}
 	var wg sync.WaitGroup
 	calls := []struct{ name, args string }{
 		{"click", `{"x":1,"y":2}`},
@@ -358,7 +360,7 @@ func (g *gateInput) FocusWindow(q focusQuery) (focusResult, error) {
 // 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callTool は並列に呼べる）。
 func TestToolsParallel(t *testing.T) {
 	f := &gateInput{enter: make(chan string, 16), release: make(chan struct{})}
-	s := &server{input: f}
+	s := &server{cfg: config.Default(), input: f}
 	done := make(chan toolOut, 1)
 	go func() { done <- s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)) }()
 	<-f.enter
@@ -378,20 +380,20 @@ func TestToolsParallel(t *testing.T) {
 }
 
 func TestJobTimeoutZeroMeansNone(t *testing.T) {
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"echo","timeout_sec":0}`), jobLimits)
+	a, err := parseExecArgsWith(json.RawMessage(`{"command":"echo","timeout_sec":0}`), jobLimits(config.Default().Jobs))
 	if err != nil || a.timeoutSec != 0 {
 		t.Fatalf("0 は時間切れなしとして受ける：%v %+v", err, a)
 	}
-	a, err = parseExecArgsWith(json.RawMessage(`{"command":"echo"}`), jobLimits)
+	a, err = parseExecArgsWith(json.RawMessage(`{"command":"echo"}`), jobLimits(config.Default().Jobs))
 	if err != nil || a.timeoutSec != 600 {
 		t.Fatalf("初期値は 600：%v %+v", err, a)
 	}
 	// exec_command（待つほう）の 0 は今までどおり断る
-	if _, err := parseExecArgs(json.RawMessage(`{"command":"echo","timeout_sec":0}`)); err == nil {
+	if _, err := parseExecArgsWith(json.RawMessage(`{"command":"echo","timeout_sec":0}`), execCommandLimits(config.Default().ExecCommand)); err == nil {
 		t.Error("exec_command の timeout_sec 0 は断るはず")
 	}
 	// 0 の job は、時間切れで止められることなく動き続け、stop_job で止まる
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	id := mustStart(t, s, "ping -n 30 127.0.0.1", `,"timeout_sec":0`)
 	time.Sleep(1500 * time.Millisecond)
 	if st := status(t, s, id); !strings.Contains(st, "state: running\n") {
@@ -403,7 +405,7 @@ func TestJobTimeoutZeroMeansNone(t *testing.T) {
 
 // 本体が終わったら、出力の読み残しが済む前でも、すぐ上限の数から外れる。
 func TestJobLimitFreedWhenBodyExits(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	var ids []int
 	// cmd はすぐ終わるが、start /b の ping がパイプを握ったまま残る（読み終わりは約 1 秒の猶予で打ち切る）
 	for i := 0; i < 3; i++ {

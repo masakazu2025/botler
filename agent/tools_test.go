@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"botler/agent/config"
 	"unsafe"
 )
 
@@ -55,14 +57,14 @@ func TestToolList(t *testing.T) {
 	if knownTool("nope") {
 		t.Error("知らない tool を知っていると言っている")
 	}
-	if r := (&server{input: &fakeInput{}}).callTool("nope", nil); r.ok {
+	if r := (&server{cfg: config.Default(), input: &fakeInput{}}).callTool("nope", nil); r.ok {
 		t.Error("知らない tool は失敗のはず")
 	}
 }
 
 func TestToolsCall(t *testing.T) {
 	f := &fakeInput{}
-	s := &server{input: f}
+	s := &server{cfg: config.Default(), input: f}
 	r := []toolOut{
 		s.callTool("click", json.RawMessage(`{"x":10,"y":20}`)),
 		s.callTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
@@ -83,7 +85,7 @@ func TestToolsCall(t *testing.T) {
 
 // 引数の不正は invalid_argument、click・press_key の data は {}。
 func TestToolCodes(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	for name, args := range map[string]string{
 		"click": `{"x":1}`, "press_key": `{"key":"Tab"}`, "focus_window": `{}`,
 		"exec_command": `{}`, "start_job": `{}`, "job_status": `{}`, "stop_job": `{}`, "nope": `{}`,
@@ -214,7 +216,7 @@ func TestPickWindow(t *testing.T) {
 
 func TestFocusWindowTool(t *testing.T) {
 	f := &fakeInput{}
-	s := &server{input: f}
+	s := &server{cfg: config.Default(), input: f}
 	r1 := s.callTool("focus_window", json.RawMessage(`{"title":"メモ"}`))
 	if len(f.focus) != 1 || f.focus[0].Title == nil || *f.focus[0].Title != "メモ" {
 		t.Errorf("focus: %v", f.focus)
@@ -245,14 +247,14 @@ func TestFocusWindowTool(t *testing.T) {
 func TestToolErrorCodes(t *testing.T) {
 	for _, c := range []string{codeNotFound, codeFailedPrecond, codeInvalidArgument} {
 		f := &fakeInput{err: newCodedError(c, "x")}
-		s := &server{input: f}
+		s := &server{cfg: config.Default(), input: f}
 		for name, args := range map[string]string{"focus_window": `{"title":"a"}`, "click": `{"x":1,"y":2}`, "press_key": `{"key":"VK_A"}`} {
 			if r := s.callTool(name, json.RawMessage(args)); r.ok || r.code != c {
 				t.Errorf("%s %s: %+v", name, c, r)
 			}
 		}
 	}
-	s := &server{input: &fakeInput{err: errors.New("boom")}}
+	s := &server{cfg: config.Default(), input: &fakeInput{err: errors.New("boom")}}
 	if r := s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)); r.code != codeInternal {
 		t.Errorf("internal: %+v", r)
 	}
@@ -313,7 +315,7 @@ func TestSendCombo(t *testing.T) {
 }
 
 func TestToolDataShapes(t *testing.T) {
-	s := &server{input: &fakeInput{}}
+	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	// 負の座標は受け付ける（範囲の判定は入力側）
 	if r := s.callTool("click", json.RawMessage(`{"x":-5,"y":-5}`)); !r.ok {
 		t.Errorf("負の座標：%+v", r)
