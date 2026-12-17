@@ -13,8 +13,9 @@ import (
 type inputSender interface {
 	Click(x, y int) error
 	PressKey(k keyCombo) error
-	// FocusWindow はタイトルの一部で 1 つに決めたウィンドウを前面に出し、そのタイトルを返す。
-	FocusWindow(title string) (string, error)
+	// FocusWindow は条件（AND）で 1 つに決めたウィンドウを前面に出し、そのタイトル・pid・実行ファイル名を返す。
+	// 失敗は codedError で返してよい（なければ internal）。
+	FocusWindow(q focusQuery) (focusResult, error)
 }
 
 type server struct {
@@ -44,6 +45,8 @@ var toolNames = []string{"click", "press_key", "focus_window", "screenshot", "ex
 const (
 	codeInvalidArgument  = "invalid_argument"
 	codeInternal         = "internal"
+	codeNotFound         = "not_found"
+	codeFailedPrecond    = "failed_precondition"
 	codeDeadlineExceeded = "deadline_exceeded"
 	timeLayoutMs         = "2006-01-02T15:04:05.000-07:00" // RFC 3339・ローカル時刻・ミリ秒まで
 	shotFileNameLayout   = "20060102-150405.000"
@@ -76,6 +79,26 @@ func toolInvalid(msg string) toolOut { return toolFail(codeInvalidArgument, msg)
 func fitsInt32(n jsonInt) bool { return n >= -1<<31 && n < 1<<31 }
 
 func toolInternal(msg string) toolOut { return toolFail(codeInternal, msg) }
+
+// codedError は、REST のエラーコードを持つエラー。持たないエラーは internal として扱う。
+type codedError struct {
+	code string
+	msg  string
+}
+
+func (e *codedError) Error() string { return e.msg }
+
+func newCodedError(code, format string, a ...interface{}) error {
+	return &codedError{code: code, msg: fmt.Sprintf(format, a...)}
+}
+
+// toolFromErr は err を tool の失敗にする。codedError ならそのコード、そうでなければ internal。
+func toolFromErr(prefix string, err error) toolOut {
+	if ce, ok := err.(*codedError); ok {
+		return toolFail(ce.code, prefix+ce.msg)
+	}
+	return toolInternal(prefix + err.Error())
+}
 
 // jsonInt は引数の整数。100.0・1e2・文字列は受けない（#97 の「仕様に足すこと（仮決め）」）。
 type jsonInt int64
@@ -122,7 +145,7 @@ func (s *server) callTool(name string, args json.RawMessage) toolOut {
 		}
 		x, y := int(*a.X), int(*a.Y)
 		if err := s.input.Click(x, y); err != nil {
-			return toolInternal("click に失敗：" + err.Error())
+			return toolFromErr("click に失敗：", err)
 		}
 		return toolOK(nil)
 	case "press_key":
@@ -137,21 +160,34 @@ func (s *server) callTool(name string, args json.RawMessage) toolOut {
 			return toolInvalid(err.Error())
 		}
 		if err := s.input.PressKey(k); err != nil {
-			return toolInternal("press_key に失敗：" + err.Error())
+			return toolFromErr("press_key に失敗：", err)
 		}
 		return toolOK(nil)
 	case "focus_window":
 		var a struct {
-			Title *string `json:"title"`
+			Title   *string  `json:"title"`
+			PID     *jsonInt `json:"pid"`
+			Process *string  `json:"process"`
 		}
-		if err := decodeArgs(args, &a); err != nil || a.Title == nil {
-			return toolInvalid("focus_window には文字列の title が要る")
+		if err := decodeArgs(args, &a); err != nil {
+			return toolInvalid("focus_window の引数がおかしい（title・process は文字列、pid は整数、未知のキーは不可）")
 		}
-		t, err := s.input.FocusWindow(*a.Title)
+		q := focusQuery{Title: a.Title, Process: a.Process}
+		if a.PID != nil {
+			if !fitsInt32(*a.PID) || *a.PID < 0 {
+				return toolInvalid("focus_window の pid が範囲外")
+			}
+			p := int(*a.PID)
+			q.PID = &p
+		}
+		if err := q.validate(); err != nil {
+			return toolFromErr("", err)
+		}
+		r, err := s.input.FocusWindow(q)
 		if err != nil {
-			return toolInternal("focus_window に失敗：" + err.Error())
+			return toolFromErr("focus_window に失敗：", err)
 		}
-		return toolOK(map[string]interface{}{"title": t})
+		return toolOK(map[string]interface{}{"title": r.Title, "pid": r.PID, "process": r.Process})
 	case "screenshot":
 		return s.screenshot()
 	case "exec_command":

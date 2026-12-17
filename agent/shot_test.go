@@ -55,6 +55,9 @@ func TestScreenshotNoLock(t *testing.T) {
 	if !r.ok || len(r.png) == 0 || r.data["taken_at"] == nil {
 		t.Errorf("%+v", r)
 	}
+	if _, err := time.Parse(timeLayoutMs, r.data["taken_at"].(string)); err != nil {
+		t.Errorf("taken_at が RFC 3339（ミリ秒）でない：%v", err)
+	}
 }
 
 // 連射は消した：start_job の kind=screenshot は受けない。

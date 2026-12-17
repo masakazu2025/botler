@@ -226,3 +226,30 @@ func parseKey(s string) (keyCombo, error) {
 	}
 	return c, nil
 }
+
+// sendCombo はキーの組み合わせを送る。修飾キーを順に押し、本体を押して離し、修飾キーを逆順に離す。
+// どこで失敗しても、押したキーのキーアップを逆順で必ず送る。返すのは最初のエラー。
+func sendCombo(k keyCombo, send func(vk uint16, up bool) error) error {
+	var pressed []uint16
+	var first error
+	for _, vk := range append(append([]uint16{}, k.Mods...), k.Key) {
+		pressed = append(pressed, vk) // 失敗しても押された可能性があるので、離すほうに入れる
+		if first = send(vk, false); first != nil {
+			break
+		}
+	}
+	for i := len(pressed) - 1; i >= 0; i-- {
+		if e := send(pressed[i], true); first == nil {
+			first = e
+		}
+	}
+	return first
+}
+
+// rect は座標の範囲（左上と大きさ）。
+type rect struct{ left, top, width, height int }
+
+// contains は (x, y) が範囲の中か。負の座標も、範囲に入っていれば true。
+func (r rect) contains(x, y int) bool {
+	return x >= r.left && x < r.left+r.width && y >= r.top && y < r.top+r.height
+}

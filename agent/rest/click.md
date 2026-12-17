@@ -16,10 +16,11 @@
 
 ## エラー
 
-- `invalid_argument`
+- `invalid_argument`：座標が整数でない・仮想スクリーンの範囲外・未知のキー
 - `internal`
 
 ## 動作の詳細
 
 - `SetCursorPos` でカーソルを移動し、`SendInput` で左ボタンのダウン・アップを送る
+- 座標は仮想スクリーン（`GetSystemMetrics` の `SM_XVIRTUALSCREEN`・`SM_YVIRTUALSCREEN`・`SM_CXVIRTUALSCREEN`・`SM_CYVIRTUALSCREEN`）の範囲内でなければならない。範囲外はクリックせず `invalid_argument`。マルチモニターで負の座標になっても、範囲内なら受け付ける
 - 座標は物理ピクセル。起動時にプロセスを DPI 対応にしている
