@@ -28,7 +28,7 @@
 
 ## エラー
 
-- `invalid_argument`：条件が 1 つもない・空文字列・型の不一致
+- `invalid_argument`：条件が 1 つもない・空文字列・空白だけの `title`・型の不一致・未知のキー
 - `not_found`：一致するウィンドウがない
 - `failed_precondition`：複数のウィンドウが一致した（誤操作を防ぐためフォアグラウンドにしない。`message` に一致したタイトルの一覧）・フォアグラウンド化に失敗した
 - `internal`
@@ -36,6 +36,9 @@
 ## 動作の詳細
 
 - 続けて送る click・press_key を、そのウィンドウに届けるために使う
+- ダイアログと親ウィンドウが両方 `title` に一致するときは、`pid`・`process` で絞れる（`failed_precondition` の `message` に各ウィンドウの pid・実行ファイル名が出る）
+- `pid` は `GetWindowThreadProcessId`、実行ファイル名は `CreateToolhelp32Snapshot`＋`Process32FirstW`/`Process32NextW` で取る
+- 最小化の解除は `ShowWindowAsync` で行う（応答しないウィンドウで Agent が止まらないようにするため）
 - 最小化されていれば元のサイズに戻す
 - フォアグラウンド化を OS に拒否されたときは、ALT キーを押して離してから再試行する。それでもフォアグラウンドにならなければ `failed_precondition`
 

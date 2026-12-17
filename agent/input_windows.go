@@ -13,12 +13,19 @@ var (
 	procSetCursorPos = user32.NewProc("SetCursorPos")
 	procSetDPIAware  = user32.NewProc("SetProcessDPIAware")
 
-	procEnumWindows         = user32.NewProc("EnumWindows")
-	procIsWindowVisible     = user32.NewProc("IsWindowVisible")
-	procGetWindowTextLenW   = user32.NewProc("GetWindowTextLengthW")
-	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
-	procIsIconic            = user32.NewProc("IsIconic")
-	procShowWindow          = user32.NewProc("ShowWindow")
+	procEnumWindows        = user32.NewProc("EnumWindows")
+	procIsWindowVisible    = user32.NewProc("IsWindowVisible")
+	procGetWindowTextLenW  = user32.NewProc("GetWindowTextLengthW")
+	procGetWindowTextW     = user32.NewProc("GetWindowTextW")
+	procIsIconic           = user32.NewProc("IsIconic")
+	procShowWindowAsync    = user32.NewProc("ShowWindowAsync")
+	procGetWindowThreadPID = user32.NewProc("GetWindowThreadProcessId")
+	procMonitorFromPoint   = user32.NewProc("MonitorFromPoint")
+
+	procCreateSnapshot      = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32First      = kernel32.NewProc("Process32FirstW")
+	procProcess32Next       = kernel32.NewProc("Process32NextW")
+	procCloseHandle         = kernel32.NewProc("CloseHandle")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procBringWindowToTop    = user32.NewProc("BringWindowToTop")
 	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
@@ -75,7 +82,40 @@ func sendOne(p unsafe.Pointer, size uintptr) error {
 	return nil
 }
 
+// virtualScreen は仮想スクリーン（全モニターを合わせた範囲）。
+func virtualScreen() (rect, error) {
+	m := func(i uintptr) int { r, _, _ := procGetSystemMetrics.Call(i); return int(int32(r)) }
+	r := rect{left: m(smXVirtualScreen), top: m(smYVirtualScreen), width: m(smCXVirtualScreen), height: m(smCYVirtualScreen)}
+	if r.width <= 0 || r.height <= 0 {
+		return r, fmt.Errorf("仮想スクリーンの大きさが取れなかった")
+	}
+	return r, nil
+}
+
+// onMonitor は (x, y) がどれかのモニターの上か。MonitorFromPoint（MONITOR_DEFAULTTONULL）で確かめる。
+// POINT は値で渡すので、amd64 では 1 つの 64 ビット、386 では 2 つの 32 ビットの引数になる。
+func onMonitor(x, y int) bool {
+	var r uintptr
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		r, _, _ = procMonitorFromPoint.Call(uintptr(uint32(int32(x)))|uintptr(uint32(int32(y)))<<32, monitorDefaultToNull)
+	} else {
+		r, _, _ = procMonitorFromPoint.Call(uintptr(int32(x)), uintptr(int32(y)), monitorDefaultToNull)
+	}
+	return r != 0
+}
+
 func (realInput) Click(x, y int) error {
+	vs, err := virtualScreen()
+	if err != nil {
+		return err
+	}
+	if !vs.contains(x, y) {
+		return newCodedError(codeInvalidArgument, "座標 (%d, %d) が画面の外：x は %d〜%d、y は %d〜%d", x, y, vs.left, vs.left+vs.width-1, vs.top, vs.top+vs.height-1)
+	}
+	// 仮想スクリーンは全モニターを囲む長方形なので、大きさや位置の違うモニターの間に隙間ができる
+	if !onMonitor(x, y) {
+		return newCodedError(codeInvalidArgument, "座標 (%d, %d) にモニターがない（モニターの間の隙間）", x, y)
+	}
 	if r, _, e := procSetCursorPos.Call(uintptr(x), uintptr(y)); r == 0 {
 		return fmt.Errorf("SetCursorPos が失敗した：%v", e)
 	}
@@ -102,26 +142,12 @@ func sendKey(vk uint16, up bool) error {
 	return nil
 }
 
-func (realInput) PressKey(k keyCombo) error {
-	for _, m := range k.Mods {
-		if err := sendKey(m, false); err != nil {
-			return err
-		}
-	}
-	err := sendKey(k.Key, false)
-	if err == nil {
-		err = sendKey(k.Key, true)
-	}
-	// 失敗しても修飾キーは離す
-	for i := len(k.Mods) - 1; i >= 0; i-- {
-		if e := sendKey(k.Mods[i], true); err == nil {
-			err = e
-		}
-	}
-	return err
-}
+func (realInput) PressKey(k keyCombo) error { return sendCombo(k, sendKey) }
 
 const (
+	th32csSnapProcess    = 0x2
+	monitorDefaultToNull = 0
+
 	swRestore   = 9
 	gaRootOwner = 3
 	vkMenu      = 0x12
@@ -143,7 +169,9 @@ var (
 		if got == 0 {
 			return 1
 		}
-		enumWins = append(enumWins, winInfo{hwnd: hwnd, title: syscall.UTF16ToString(buf)})
+		var pid uint32
+		procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		enumWins = append(enumWins, winInfo{hwnd: hwnd, title: syscall.UTF16ToString(buf), pid: int(pid)})
 		return 1
 	})
 )
@@ -155,7 +183,42 @@ func listWindows() ([]winInfo, error) {
 	}
 	res := enumWins
 	enumWins = nil
+	names := processNames() // 取れなくても、process を指定しないかぎり困らない
+	for i := range res {
+		res[i].process = names[res[i].pid]
+	}
 	return res, nil
+}
+
+type processEntry struct {
+	size      uint32
+	usage     uint32
+	pid       uint32
+	heapID    uintptr
+	moduleID  uint32
+	threads   uint32
+	parentPID uint32
+	priClass  int32
+	flags     uint32
+	exeFile   [260]uint16
+}
+
+// processNames は、プロセス ID から実行ファイル名への対応。
+func processNames() map[int]string {
+	names := map[int]string{}
+	h, _, _ := procCreateSnapshot.Call(th32csSnapProcess, 0)
+	if h == 0 || h == ^uintptr(0) {
+		return names
+	}
+	defer procCloseHandle.Call(h)
+	var e processEntry
+	e.size = uint32(unsafe.Sizeof(e))
+	r, _, _ := procProcess32First.Call(h, uintptr(unsafe.Pointer(&e)))
+	for r != 0 {
+		names[int(e.pid)] = syscall.UTF16ToString(e.exeFile[:])
+		r, _, _ = procProcess32Next.Call(h, uintptr(unsafe.Pointer(&e)))
+	}
+	return names
 }
 
 func rootOwner(hwnd uintptr) uintptr {
@@ -185,17 +248,20 @@ func waitForeground(hwnd uintptr) bool {
 	return false
 }
 
-func (realInput) FocusWindow(title string) (string, error) {
+func (realInput) FocusWindow(q focusQuery) (focusResult, error) {
+	if err := q.validate(); err != nil {
+		return focusResult{}, err
+	}
 	wins, err := listWindows()
 	if err != nil {
-		return "", err
+		return focusResult{}, err
 	}
-	w, err := pickWindow(wins, title)
+	w, err := pickWindow(wins, q)
 	if err != nil {
-		return "", err
+		return focusResult{}, err
 	}
 	if r, _, _ := procIsIconic.Call(w.hwnd); r != 0 {
-		procShowWindow.Call(w.hwnd, swRestore)
+		procShowWindowAsync.Call(w.hwnd, swRestore)
 	}
 	procSetForegroundWindow.Call(w.hwnd)
 	if !waitForeground(w.hwnd) {
@@ -205,8 +271,8 @@ func (realInput) FocusWindow(title string) (string, error) {
 		procSetForegroundWindow.Call(w.hwnd)
 		procBringWindowToTop.Call(w.hwnd)
 		if !waitForeground(w.hwnd) {
-			return "", fmt.Errorf("前面に出せなかった：%s", w.title)
+			return focusResult{}, newCodedError(codeFailedPrecond, "前面に出せなかった：%s", w.title)
 		}
 	}
-	return w.title, nil
+	return focusResult{Title: w.title, PID: w.pid, Process: w.process}, nil
 }

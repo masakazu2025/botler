@@ -106,7 +106,7 @@ func (m *jobManager) start(st jobStarter) (int, error) {
 	m.mu.Lock()
 	if m.running >= maxRunningJobs {
 		m.mu.Unlock()
-		return 0, fmt.Errorf("起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunningJobs, m.running)
+		return 0, newCodedError(codeFailedPrecond, "起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunningJobs, m.running)
 	}
 	m.running++
 	m.next++
@@ -230,7 +230,7 @@ func (s *server) startJob(args json.RawMessage) toolOut {
 	}
 	id, err := s.jobs.start(st)
 	if err != nil {
-		return toolInternal(err.Error())
+		return toolFromErr("", err)
 	}
 	return toolOK(map[string]interface{}{"job_id": id})
 }
@@ -242,7 +242,7 @@ func (s *server) jobStatus(args json.RawMessage) toolOut {
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolInternal(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs))
+		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs))
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
@@ -277,7 +277,7 @@ func (s *server) stopJob(args json.RawMessage) toolOut {
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolInternal(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id))
+		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id))
 	}
 	data := func(state string) toolOut {
 		return toolOK(map[string]interface{}{"job_id": id, "state": state})

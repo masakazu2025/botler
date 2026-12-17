@@ -124,6 +124,9 @@ func TestJobLimit(t *testing.T) {
 	if r.ok || !strings.Contains(toolText(r), "3 個") {
 		t.Errorf("4 つ目は上限の数つきで断るはず：%v", r)
 	}
+	if r.code != codeFailedPrecond {
+		t.Errorf("上限は failed_precondition のはず：%s", r.code)
+	}
 	stopAll(s, ids...)
 	// 止めて空きができたら起動できる
 	id := mustStart(t, s, "echo again", "")
@@ -155,8 +158,8 @@ func TestJobStatusRunningToExited(t *testing.T) {
 func TestJobStatusUnknown(t *testing.T) {
 	s := &server{input: &fakeInput{}}
 	for _, tool := range []string{"job_status", "stop_job"} {
-		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.ok {
-			t.Errorf("%s：知らない番号は 失敗のはず", tool)
+		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.ok || r.code != codeNotFound {
+			t.Errorf("%s：知らない番号は not_found のはず：%+v", tool, r)
 		}
 		if r := s.callTool(tool, json.RawMessage(`{}`)); r.ok {
 			t.Errorf("%s：job_id なしは 失敗のはず", tool)
@@ -347,9 +350,9 @@ func (g *gateInput) hold(name string) {
 
 func (g *gateInput) Click(x, y int) error      { g.hold("click"); return nil }
 func (g *gateInput) PressKey(k keyCombo) error { g.hold("press_key"); return nil }
-func (g *gateInput) FocusWindow(title string) (string, error) {
+func (g *gateInput) FocusWindow(q focusQuery) (focusResult, error) {
 	g.hold("focus_window")
-	return title, nil
+	return focusResult{}, nil
 }
 
 // 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callTool は並列に呼べる）。
