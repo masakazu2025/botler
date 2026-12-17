@@ -590,3 +590,205 @@ func TestVersionDefault(t *testing.T) {
 		t.Errorf("ビルドで埋め込まないときは dev：%q", version)
 	}
 }
+
+// rawAuth は Authorization ヘッダーをそのまま付けて送る（Bearer でない形式を試すため）。
+func (e *restEnv) rawAuth(t *testing.T, auth, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", e.ts.URL+"/commands", strings.NewReader(body))
+	req.Header.Set("Authorization", auth)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := ioutil.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+const shotCmd = `{"id":"a","tool":"screenshot"}`
+
+// Bearer でない形式は 401。IP が allow にないときは、Bearer でなくても 403（IP が先）。
+func TestRestAuthorizationForms(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	for _, h := range []string{testToken, "Basic " + testToken, "Token " + testToken, "Bearer", "Bearer ", "Bearer  " + testToken, "Bearer " + testToken + "x"} {
+		c, b := e.rawAuth(t, h, shotCmd)
+		if c != 401 {
+			t.Errorf("%q：%d", h, c)
+		}
+		wantErrBody(t, h, b, "unauthenticated")
+	}
+	e2 := newRestEnv(t, []string{"10.9.9.9"})
+	defer e2.close()
+	for _, h := range []string{testToken, "Basic x", "Bearer wrong-token-wrong-token"} {
+		c, b := e2.rawAuth(t, h, shotCmd)
+		if c != 403 {
+			t.Errorf("IP 違い・%q：%d", h, c)
+		}
+		wantErrBody(t, h, b, "permission_denied")
+	}
+	if e.sink.hits != 0 || e2.sink.hits != 0 || e.rs.s.shooter.(*fakeShooter).count() != 0 {
+		t.Error("断ったのに実行・送信した")
+	}
+}
+
+func TestRestIDBounds(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	ok := []string{"a", strings.Repeat("x", 128), "A", "z", "0", "9", ".", "_", "-", ":", "aZ09._-:"}
+	for _, id := range ok {
+		c, b := e.post(t, testToken, fmt.Sprintf(`{"id":%q,"tool":"screenshot"}`, id))
+		if c != 202 {
+			t.Errorf("id %.20q：%d %s", id, c, b)
+			continue
+		}
+		e.waitSink(t)
+		e.rs.wg.Wait()
+	}
+	bad := []string{`""`, `"` + strings.Repeat("x", 129) + `"`, `"a b"`, `" "`, `"a/b"`, `"日本語"`, `"a\tb"`, `"a\nb"`, `"a@b"`, `"a+b"`, `"a,b"`, `"a\\b"`, `1`, `null`, `true`, `["a"]`, `{}`}
+	for _, id := range bad {
+		c, b := e.post(t, testToken, `{"id":`+id+`,"tool":"screenshot"}`)
+		if c != 400 {
+			t.Errorf("id %.20s：%d", id, c)
+		}
+		wantErrBody(t, "id "+id, b, "invalid_argument")
+	}
+	if c, b := e.post(t, testToken, `{"tool":"screenshot"}`); c != 400 {
+		t.Errorf("id なし：%d", c)
+	} else {
+		wantErrBody(t, "id なし", b, "invalid_argument")
+	}
+	if e.sink.hits != len(ok) {
+		t.Errorf("送信は %d 回のはず：%d", len(ok), e.sink.hits)
+	}
+}
+
+func TestRestToolField(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	for _, tl := range []string{`"nope"`, `""`, `"Click"`, `" click"`, `1`, `null`, `["click"]`} {
+		c, b := e.post(t, testToken, `{"id":"a","tool":`+tl+`}`)
+		if c != 400 {
+			t.Errorf("tool %s：%d", tl, c)
+		}
+		wantErrBody(t, "tool "+tl, b, "invalid_argument")
+	}
+	if c, _ := e.post(t, testToken, `{"id":"a"}`); c != 400 {
+		t.Errorf("tool なし：%d", c)
+	}
+}
+
+func TestRestInvalidJSON(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	for _, b := range []string{``, `{`, `{"id":"a","tool":"screenshot"`, `[]`, `"x"`, `null`, `{"id":"a","tool":"screenshot"} x`} {
+		c, body := e.post(t, testToken, b)
+		if c != 400 {
+			t.Errorf("%q：%d %s", b, c, body)
+			continue
+		}
+		wantErrBody(t, b, body, "invalid_argument")
+	}
+}
+
+// arguments は省略と null が {} と同じ。オブジェクトでなければ 400。
+func TestRestArgumentsForm(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	for i, a := range []string{``, `,"arguments":null`, `,"arguments":{}`, `,"arguments": null `} {
+		c, b := e.post(t, testToken, fmt.Sprintf(`{"id":"ok%d","tool":"screenshot"%s}`, i, a))
+		if c != 202 {
+			t.Errorf("%q：%d %s", a, c, b)
+			continue
+		}
+		e.waitSink(t)
+		e.rs.wg.Wait()
+	}
+	// 省略・null は {} と同じ：click は必須の引数がなく invalid_argument の結果になる
+	c, _ := e.post(t, testToken, `{"id":"nul","tool":"click","arguments":null}`)
+	if c != 202 {
+		t.Fatalf("null：%d", c)
+	}
+	e.waitSink(t)
+	if g := e.sink.envs[len(e.sink.envs)-1].body(t); g.OK || g.Error == nil || g.Error.Code != "invalid_argument" {
+		t.Errorf("null の click：%+v", g)
+	}
+	hits := e.sink.hits
+	for _, a := range []string{`[]`, `[1]`, `"x"`, `""`, `1`, `1.5`, `true`, `false`} {
+		c, b := e.post(t, testToken, `{"id":"bad","tool":"click","arguments":`+a+`}`)
+		if c != 400 {
+			t.Errorf("arguments %s：%d", a, c)
+		}
+		wantErrBody(t, "arguments "+a, b, "invalid_argument")
+	}
+	if e.sink.hits != hits || len(e.s().clicks) != 0 {
+		t.Error("断ったのに実行・送信した")
+	}
+}
+
+// 引数の境界は tool の実行時エラー：202 で受け、結果は ok:false・invalid_argument。何も実行しない。
+func TestRestArgumentBoundaries(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	cases := []struct{ tool, args string }{
+		{"click", `{"x":1,"y":2,"z":3}`},
+		{"click", `{"x":100.0,"y":2}`},
+		{"click", `{"x":1e2,"y":2}`},
+		{"click", `{"x":1,"y":2.5}`},
+		{"click", `{"x":"1","y":2}`},
+		{"click", `{"x":null,"y":2}`},
+		{"press_key", `{"key":"Tab","extra":1}`},
+		{"focus_window", `{"title":"a","extra":1}`},
+		{"exec_command", `{"command":"echo","extra":1}`},
+		{"exec_command", `{"command":"echo","timeout_sec":10.0}`},
+		{"exec_command", `{"command":"echo","timeout_sec":1e1}`},
+		{"exec_command", `{"command":"echo","timeout_sec":"10"}`},
+		{"exec_command", `{"command":"echo","max_output_bytes":100.0}`},
+		{"exec_command", `{"command":"echo","max_output_bytes":1e2}`},
+		{"exec_command", `{"command":"echo","max_output_bytes":"100"}`},
+		{"start_job", `{"kind":"exec_command","args":{"command":"echo"},"extra":1}`},
+		{"start_job", `{"kind":"exec_command","args":{"command":"echo","extra":1}}`},
+		{"start_job", `{"kind":"exec_command","args":{"command":"echo","timeout_sec":1e1}}`},
+		{"job_status", `{"job_id":1.0}`},
+		{"job_status", `{"job_id":1e0}`},
+		{"job_status", `{"job_id":"1"}`},
+		{"job_status", `{"job_id":1,"extra":1}`},
+		{"stop_job", `{"job_id":1.0}`},
+		{"stop_job", `{"job_id":"1"}`},
+		{"stop_job", `{"job_id":1,"extra":1}`},
+	}
+	for i, c := range cases {
+		code, b := e.post(t, testToken, fmt.Sprintf(`{"id":"c%d","tool":%q,"arguments":%s}`, i, c.tool, c.args))
+		if code != 202 {
+			t.Errorf("%s %s：%d %s", c.tool, c.args, code, b)
+			continue
+		}
+		e.waitSink(t)
+		g := e.sink.envs[len(e.sink.envs)-1].body(t)
+		if g.OK || g.Error == nil || g.Error.Code != "invalid_argument" || g.Error.Message == "" {
+			t.Errorf("%s %s：%+v", c.tool, c.args, g)
+		}
+	}
+	if len(e.s().clicks) != 0 || len(e.s().keys) != 0 {
+		t.Error("引数が不正なのに入力を送った")
+	}
+}
+
+// 整数は 100 のような書き方だけを受ける（負の数も受ける）。
+func TestRestIntegerArgsAccepted(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	for i, a := range []string{`{"x":100,"y":-200}`, `{"x":-1,"y":0}`} {
+		c, b := e.post(t, testToken, fmt.Sprintf(`{"id":"i%d","tool":"click","arguments":%s}`, i, a))
+		if c != 202 {
+			t.Fatalf("%d %s", c, b)
+		}
+		e.waitSink(t)
+		if g := e.sink.envs[len(e.sink.envs)-1].body(t); !g.OK {
+			t.Errorf("%s：%+v", a, g)
+		}
+	}
+	if got := e.s().clicks; len(got) != 2 || got[0] != [2]int{100, -200} || got[1] != [2]int{-1, 0} {
+		t.Errorf("clicks=%v", got)
+	}
+}

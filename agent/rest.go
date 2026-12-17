@@ -260,6 +260,11 @@ func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
 	if len(args) == 0 || string(args) == "null" {
 		args = []byte("{}")
 	}
+	if args[0] != '{' {
+		r.logf("断った（arguments がオブジェクトでない）：id=%s", c.ID)
+		restErr(w, http.StatusBadRequest, "invalid_argument", "arguments はオブジェクトで書く")
+		return
+	}
 	r.mu.Lock()
 	if r.running[c.ID] {
 		r.mu.Unlock()

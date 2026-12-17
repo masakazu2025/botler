@@ -63,10 +63,10 @@ func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
 	var a struct {
 		Command    *string  `json:"command"`
 		Shell      *string  `json:"shell"`
-		TimeoutSec *float64 `json:"timeout_sec"`
-		MaxOutput  *float64 `json:"max_output_bytes"`
+		TimeoutSec *jsonInt `json:"timeout_sec"`
+		MaxOutput  *jsonInt `json:"max_output_bytes"`
 	}
-	if err := json.Unmarshal(raw, &a); err != nil || a.Command == nil {
+	if err := decodeArgs(raw, &a); err != nil || a.Command == nil {
 		return execArgs{}, fmt.Errorf("%s には文字列の command が要る", lim.tool)
 	}
 	r := execArgs{command: *a.Command, shell: "cmd", timeoutSec: lim.defTimeout, maxOutput: lim.defMaxOut}
@@ -86,7 +86,7 @@ func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
 		t := *a.TimeoutSec
 		if lim.zeroTimeout && t == 0 {
 			r.timeoutSec = 0 // 時間切れなし
-		} else if t != float64(int(t)) || t < minTimeoutSec || t > float64(lim.maxTimeout) {
+		} else if t < minTimeoutSec || t > jsonInt(lim.maxTimeout) {
 			if lim.zeroTimeout {
 				return r, fmt.Errorf("timeout_sec は 0（時間切れなし）か %d〜%d の整数", minTimeoutSec, lim.maxTimeout)
 			}
@@ -97,7 +97,7 @@ func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
 	}
 	if a.MaxOutput != nil {
 		m := *a.MaxOutput
-		if m != float64(int(m)) || m < float64(lim.minMax) || m > float64(lim.maxM) {
+		if m < jsonInt(lim.minMax) || m > jsonInt(lim.maxM) {
 			if lim.minMax == 0 {
 				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.maxM)
 			}

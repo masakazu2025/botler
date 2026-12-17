@@ -200,9 +200,9 @@ func (m *jobManager) get(id int) *job {
 
 func parseJobID(args json.RawMessage, tool string) (int, error) {
 	var a struct {
-		JobID *float64 `json:"job_id"`
+		JobID *jsonInt `json:"job_id"`
 	}
-	if err := json.Unmarshal(args, &a); err != nil || a.JobID == nil || *a.JobID != float64(int(*a.JobID)) {
+	if err := decodeArgs(args, &a); err != nil || a.JobID == nil || !fitsInt32(*a.JobID) {
 		return 0, fmt.Errorf("%s には整数の job_id が要る", tool)
 	}
 	return int(*a.JobID), nil
@@ -213,7 +213,7 @@ func (s *server) startJob(args json.RawMessage) toolOut {
 		Kind *string         `json:"kind"`
 		Args json.RawMessage `json:"args"`
 	}
-	if err := json.Unmarshal(args, &a); err != nil || a.Kind == nil {
+	if err := decodeArgs(args, &a); err != nil || a.Kind == nil {
 		return toolInvalid("start_job には文字列の kind と、オブジェクトの args が要る")
 	}
 	parse, ok := jobKinds[*a.Kind]
