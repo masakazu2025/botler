@@ -50,6 +50,8 @@
 
 * マージしたら、マージした内容を人に報告する。そのあと main で CI が実行されたら、その結果も確認する
 
+* main の CI を確認したら、引き継ぎを `local/handoff/yyyymmdd_NNN.md` に書く。型は handoff スキル
+
 ## GitHub Projects
 
 * プロジェクトは botler（Projects の 7）。Status の値は Backlog・Todo・In Progress・Done。追加と Status の変更のコマンドは issue スキルにある
