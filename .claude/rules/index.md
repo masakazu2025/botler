@@ -14,7 +14,7 @@
 ## skill
 
 - `build`：Build（作業）の渡し方と返し方の型
-- `issue`：仮説（またはタスク）を issue にし、仮説のチェックリストを育て、ボードに載せて列を移す手順と型
+- `issue`：issue（spike・本実装・タスク・BML の仮説）の型と、プロジェクトに追加して Status を変更する手順
 - `hypothesis-docs`：仮説の記録（仮説・確かめ・学び）を残すフォルダーと型
 - `measure`：実験の Measure の渡し方と返し方の型
 - `spike`：spike を始め、結論を issue に残し、本実装の issue へ引き継ぐ手順
