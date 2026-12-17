@@ -83,8 +83,7 @@ func TestConfigFull(t *testing.T) {
 	c, err := parseConfig([]byte(`{
 		"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":0,"max_max_output_bytes":1000},
 		"jobs":{"max_running":1,"max_finished":2,"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80},
-		"screenshot":{"dir":"x"},
-		"run_steps":{"max_steps":7,"max_wait_ms":0}}`))
+		"screenshot":{"dir":"x"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +91,6 @@ func TestConfigFull(t *testing.T) {
 		execConfig{5, 50, 0, 1000},
 		jobsConfig{1, 2, 7, 70, 8, 80},
 		screenshotConfig{"x"},
-		stepsConfig{7, 0},
 		nil,
 	}
 	if !reflect.DeepEqual(c, want) {
@@ -124,8 +122,6 @@ func TestConfigBad(t *testing.T) {
 		{`{"jobs":{"default_max_output_bytes":0}}`, "jobs.default_max_output_bytes：0"},
 		{`{"jobs":{"default_max_output_bytes":1048577}}`, "jobs.default_max_output_bytes：1048577 は上限"},
 		{`{"screenshot":{"dir":"  "}}`, "screenshot.dir：空"},
-		{`{"run_steps":{"max_steps":0}}`, "run_steps.max_steps：0"},
-		{`{"run_steps":{"max_wait_ms":-1}}`, "run_steps.max_wait_ms：-1"},
 	}
 	for _, c := range cases {
 		_, err := parseConfig([]byte(c.in))
@@ -190,19 +186,6 @@ func TestConfigRemovedKeysRejected(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "screenshot."+k+"：知らないキー") {
 			t.Errorf("%s：%v", k, err)
 		}
-	}
-}
-
-func TestConfigStepsLimitsTakeEffect(t *testing.T) {
-	defer withConfig(t, `{"run_steps":{"max_steps":2,"max_wait_ms":50}}`)()
-	if _, err := parseSteps(json.RawMessage(`{"steps":[{"wait_ms":50},{"wait_ms":0}]}`)); err != nil {
-		t.Error(err)
-	}
-	if _, err := parseSteps(json.RawMessage(`{"steps":[{"wait_ms":0},{"wait_ms":0},{"wait_ms":0}]}`)); err == nil || !strings.Contains(err.Error(), "2 個まで") {
-		t.Errorf("max_steps：%v", err)
-	}
-	if _, err := parseSteps(json.RawMessage(`{"steps":[{"wait_ms":51}]}`)); err == nil || !strings.Contains(err.Error(), "0〜50") {
-		t.Errorf("max_wait_ms：%v", err)
 	}
 }
 

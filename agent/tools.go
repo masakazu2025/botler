@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
-	"time"
 )
 
 // inputSender は入力を送る側。テストでは差し替える。
@@ -17,7 +16,6 @@ type inputSender interface {
 
 type server struct {
 	input inputSender
-	sleep func(time.Duration) // wait_ms の待ち。nil なら time.Sleep。テストでは差し替える
 
 	inputMu sync.Mutex // 画面の入力の鍵。usesScreenInput の tool は、これを取ってから動く
 	jobs    jobManager
@@ -32,13 +30,12 @@ var screenInputTools = map[string]bool{
 	"click":        true,
 	"press_key":    true,
 	"focus_window": true,
-	"run_steps":    true,
 }
 
 func usesScreenInput(tool string) bool { return screenInputTools[tool] }
 
 // toolNames は受け付ける tool の名前。REST はこの名前で受ける。
-var toolNames = []string{"click", "press_key", "focus_window", "run_steps", "screenshot", "exec_command", "start_job", "job_status", "stop_job"}
+var toolNames = []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"}
 
 func toolResult(text string, isError bool) map[string]interface{} {
 	return map[string]interface{}{
@@ -94,8 +91,6 @@ func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) m
 			return toolResult("focus_window に失敗："+err.Error(), true)
 		}
 		return toolResult("focused "+t, false)
-	case "run_steps":
-		return s.runSteps(args)
 	case "screenshot":
 		if mem == nil {
 			return toolResult("screenshot に失敗：画像の入れ物がない", true)

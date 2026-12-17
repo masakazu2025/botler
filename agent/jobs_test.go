@@ -64,7 +64,6 @@ func TestStartJobRefusals(t *testing.T) {
 	s := &server{input: &fakeInput{}}
 	cases := []string{
 		`{"kind":"click","args":{"x":1,"y":2}}`,
-		`{"kind":"run_steps","args":{"steps":[]}}`,
 		`{"kind":"nope","args":{}}`,
 		`{"args":{"command":"echo"}}`,
 		`{"kind":"exec_command"}`,
@@ -242,7 +241,7 @@ func TestFinishedJobsKept(t *testing.T) {
 }
 
 func TestScreenInputToolsAreSerialized(t *testing.T) {
-	for _, n := range []string{"click", "press_key", "focus_window", "run_steps"} {
+	for _, n := range []string{"click", "press_key", "focus_window"} {
 		if !usesScreenInput(n) {
 			t.Errorf("%s は画面の入力を使う", n)
 		}
@@ -259,7 +258,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 		{"click", `{"x":1,"y":2}`},
 		{"press_key", `{"key":"VK_A"}`},
 		{"focus_window", `{"title":"x"}`},
-		{"run_steps", `{"steps":[{"click":{"x":3,"y":4}},{"press_key":"VK_B"}]}`},
+		{"click", `{"x":3,"y":4}`},
 	}
 	for _, c := range calls {
 		wg.Add(1)
