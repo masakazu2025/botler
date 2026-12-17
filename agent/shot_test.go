@@ -4,7 +4,6 @@ import (
 	"io"
 	"io/ioutil"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -51,19 +50,10 @@ func TestScreenshotNoLock(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
 	s.inputMu.Lock() // 入力が動いている間も待たない
-	mem := &memShots{}
-	r := s.callToolMem("screenshot", nil, mem)
+	r := s.callTool("screenshot", nil)
 	s.inputMu.Unlock()
-	defer mem.free()
-	txt := toolText(r)
-	if r["isError"].(bool) || !strings.Contains(txt, "width: 4") || !strings.Contains(txt, "height: 3") || !strings.Contains(txt, "grab_ms:") || !strings.Contains(txt, ".png") {
-		t.Errorf("%v %s", r["isError"], txt)
-	}
-	if strings.Contains(txt, "capture:") {
-		t.Errorf("capture は返さない：%s", txt)
-	}
-	if n := len(mem.list()); n != 1 {
-		t.Errorf("mem に 1 枚のはず：%d", n)
+	if !r.ok || len(r.png) == 0 || r.data["taken_at"] == nil {
+		t.Errorf("%+v", r)
 	}
 }
 
@@ -71,8 +61,8 @@ func TestScreenshotNoLock(t *testing.T) {
 func TestStartJobScreenshotKindGone(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
-	r := s.callToolMem("start_job", []byte(`{"kind":"screenshot","args":{"interval_ms":100}}`), &memShots{})
-	if !r["isError"].(bool) {
+	r := s.callTool("start_job", []byte(`{"kind":"screenshot","args":{"interval_ms":100}}`))
+	if !!r.ok {
 		t.Errorf("screenshot の job は起動しないはず：%s", toolText(r))
 	}
 }

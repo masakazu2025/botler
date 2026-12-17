@@ -1,15 +1,15 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
-	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -18,18 +18,59 @@ import (
 
 const testToken = "0123456789abcdefXYZ"
 
-// sink は Server の代わりの受け口。
-type sink struct {
-	mu      sync.Mutex
-	status  int // 0 なら 200
-	results []restResult
-	files   map[string]string // filename -> 中身
-	auths   []string
-	hits    int
-	got     chan struct{}
+// gotEnv は受け口に届いた 1 通。
+type gotEnv struct {
+	raw    []byte
+	ctype  string
+	Type   string          `json:"type"`
+	SentAt string          `json:"sent_at"`
+	Agent  agentInfo       `json:"agent"`
+	Body   json.RawMessage `json:"body"`
 }
 
-func newSink() *sink { return &sink{got: make(chan struct{}, 16), files: map[string]string{}} }
+// gotBody は type が result の body。キーの有無を確かめるため data・error は生のまま持つ。
+type gotBody struct {
+	ID    string                     `json:"id"`
+	Tool  string                     `json:"tool"`
+	OK    bool                       `json:"ok"`
+	Data  map[string]json.RawMessage `json:"data"`
+	Error *struct {
+		Code    string                     `json:"code"`
+		Message string                     `json:"message"`
+		Data    map[string]json.RawMessage `json:"data"`
+	} `json:"error"`
+}
+
+func (g gotEnv) body(t *testing.T) gotBody {
+	t.Helper()
+	var b gotBody
+	if err := json.Unmarshal(g.Body, &b); err != nil {
+		t.Fatalf("body が読めない：%v %s", err, g.raw)
+	}
+	return b
+}
+
+func (g gotEnv) keys(t *testing.T, raw []byte) map[string]json.RawMessage {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// sink は Server の代わりの結果受信側。
+type sink struct {
+	mu       sync.Mutex
+	status   int // 0 なら 200
+	failures int // 先頭の何回かだけ 500 を返す
+	envs     []gotEnv
+	auths    []string
+	hits     int
+	got      chan struct{}
+}
+
+func newSink() *sink { return &sink{got: make(chan struct{}, 16)} }
 
 func (k *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	k.mu.Lock()
@@ -40,37 +81,18 @@ func (k *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(k.status)
 		return
 	}
-	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil {
+	if k.hits <= k.failures {
+		w.WriteHeader(500)
+		return
+	}
+	raw, _ := ioutil.ReadAll(r.Body)
+	g := gotEnv{raw: raw, ctype: r.Header.Get("Content-Type")}
+	if err := json.Unmarshal(raw, &g); err != nil {
 		w.WriteHeader(400)
 		return
 	}
-	mr := multipart.NewReader(r.Body, params["boundary"])
-	for {
-		p, err := mr.NextPart()
-		if err != nil {
-			break
-		}
-		data, _ := ioutil.ReadAll(p)
-		switch p.FormName() {
-		case "result":
-			var res restResult
-			json.Unmarshal(data, &res)
-			k.results = append(k.results, res)
-		case "shot":
-			if p.Header.Get("Content-Type") != "image/png" {
-				w.WriteHeader(400)
-				return
-			}
-			k.files[partFileName(p)] = string(data)
-		}
-	}
+	k.envs = append(k.envs, g)
 	k.got <- struct{}{}
-}
-
-func partFileName(p *multipart.Part) string {
-	_, params, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
-	return params["filename"]
 }
 
 type restEnv struct {
@@ -138,18 +160,56 @@ func (e *restEnv) waitSink(t *testing.T) {
 	}
 }
 
+// request は任意のメソッド・パスで送る。
+func (e *restEnv) request(t *testing.T, method, path, token, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := ioutil.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// wantErrBody は拒否のレスポンスが {"error":{"code":want,"message":空でない}} だけであることを確かめる。
+func wantErrBody(t *testing.T, label, body, want string) {
+	t.Helper()
+	var m map[string]json.RawMessage
+	var er struct{ Code, Message string }
+	if json.Unmarshal([]byte(body), &m) != nil || len(m) != 1 || json.Unmarshal(m["error"], &er) != nil {
+		t.Errorf("%s：エラーの形が違う：%s", label, body)
+		return
+	}
+	if er.Code != want || er.Message == "" {
+		t.Errorf("%s：code=%q message=%q（want %s）", label, er.Code, er.Message, want)
+	}
+}
+
 func TestRestRejectsIPAndToken(t *testing.T) {
 	e := newRestEnv(t, []string{"10.9.9.9"}) // 127.0.0.1 は入っていない
 	defer e.close()
-	if c, _ := e.post(t, testToken, `{"id":"a","tool":"click","arguments":{"x":1,"y":2}}`); c != 403 {
+	// IP が先：トークンが正しくても 403。トークンは見ない
+	c, b := e.post(t, testToken, `{"id":"a","tool":"click","arguments":{"x":1,"y":2}}`)
+	if c != 403 {
 		t.Errorf("IP が違う：%d", c)
+	}
+	wantErrBody(t, "403", b, "permission_denied")
+	if c, b := e.post(t, "", `{}`); c != 403 {
+		t.Errorf("IP が違い、トークンもない：%d %s", c, b)
 	}
 	e2 := newRestEnv(t, []string{"127.0.0.0/8"})
 	defer e2.close()
 	for _, tok := range []string{"", "wrong-token-wrong-token"} {
-		if c, _ := e2.post(t, tok, `{"id":"a","tool":"click","arguments":{"x":1,"y":2}}`); c != 401 {
+		c, b := e2.post(t, tok, `{"id":"a","tool":"click","arguments":{"x":1,"y":2}}`)
+		if c != 401 {
 			t.Errorf("トークン %q：%d", tok, c)
 		}
+		wantErrBody(t, "401", b, "unauthenticated")
 	}
 	if len(e.s().clicks) != 0 || len(e2.s().clicks) != 0 {
 		t.Error("断ったのに実行した")
@@ -161,6 +221,23 @@ func TestRestRejectsIPAndToken(t *testing.T) {
 
 func (e *restEnv) s() *fakeInput { return e.rs.s.input.(*fakeInput) }
 
+func TestRestNotFoundAndMethod(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	c, b := e.request(t, "POST", "/nope", testToken, `{}`)
+	if c != 404 {
+		t.Errorf("知らないパス：%d", c)
+	}
+	wantErrBody(t, "404", b, "not_found")
+	for _, m := range []string{"GET", "PUT", "DELETE"} {
+		c, b := e.request(t, m, "/commands", testToken, "")
+		if c != 405 {
+			t.Errorf("%s：%d", m, c)
+		}
+		wantErrBody(t, "405 "+m, b, "unimplemented")
+	}
+}
+
 func TestRestBadRequests(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
@@ -170,26 +247,73 @@ func TestRestBadRequests(t *testing.T) {
 		`{"id":"a","tool":"nope"}`, `{"tool":"click"}`,
 		`{"id":"a","tool":"click","arguments":{},"pad":"` + strings.Repeat("x", restMaxBodyBytes) + `"}`,
 	} {
-		if c, _ := e.post(t, testToken, b); c != 400 {
+		c, body := e.post(t, testToken, b)
+		if c != 400 {
 			t.Errorf("%.40s：%d", b, c)
 		}
+		wantErrBody(t, fmt.Sprintf("%.40s", b), body, "invalid_argument")
 	}
 	if e.sink.hits != 0 || len(e.s().clicks) != 0 {
 		t.Error("実行・送信した")
 	}
 }
 
+// ボディはちょうど 1 MiB まで受け、1 バイトでも超えたら 400。
+func TestRestBodyLimit(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	head := `{"id":"big","tool":"click","arguments":{"x":1,"y":2},"pad":"`
+	mk := func(n int) string { return head + strings.Repeat("x", n-len(head)-2) + `"}` }
+	exact := mk(1 << 20)
+	if len(exact) != 1<<20 {
+		t.Fatalf("テストの本文が 1 MiB でない：%d", len(exact))
+	}
+	if c, b := e.post(t, testToken, exact); c != 202 {
+		t.Fatalf("ちょうど 1 MiB は受けるはず：%d %.80s", c, b)
+	}
+	e.waitSink(t)
+	c, b := e.post(t, testToken, mk(1<<20+1))
+	if c != 400 {
+		t.Errorf("1 MiB + 1 バイト：%d", c)
+	}
+	wantErrBody(t, "超過", b, "invalid_argument")
+}
+
+var (
+	reSentAt = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$`)
+	reShot   = regexp.MustCompile(`^\d{8}-\d{6}\.\d{3}\.png$`)
+)
+
 func TestRestAcceptAndDeliver(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
+	jst := time.FixedZone("JST", 9*3600)
+	e.rs.now = func() time.Time { return time.Date(2026, 12, 17, 12, 0, 5, 123000000, jst) }
 	c, body := e.post(t, testToken, `{"id":"20260101-1","tool":"click","arguments":{"x":3,"y":4}}`)
-	if c != 202 || !strings.Contains(body, `"accepted"`) || !strings.Contains(body, "20260101-1") {
+	if c != 202 {
 		t.Fatalf("%d %s", c, body)
 	}
+	var acc map[string]string
+	if json.Unmarshal([]byte(body), &acc) != nil || acc["id"] != "20260101-1" || acc["state"] != "accepted" || len(acc) != 2 {
+		t.Errorf("202 の中身：%s", body)
+	}
 	e.waitSink(t)
-	r := e.sink.results[0]
-	if r.ID != "20260101-1" || r.Tool != "click" || r.IsError || r.Text != "clicked (3, 4)" || len(r.Shots) != 0 {
+	g := e.sink.envs[0]
+	if g.ctype != "application/json" {
+		t.Errorf("Content-Type %q", g.ctype)
+	}
+	if g.Type != "result" || g.SentAt != "2026-12-17T12:00:05.123+09:00" || g.Agent.Version != "dev" {
+		t.Errorf("エンベロープ：%s", g.raw)
+	}
+	if keys := g.keys(t, g.raw); len(keys) != 4 {
+		t.Errorf("エンベロープのキー（type・sent_at・agent・body）：%s", g.raw)
+	}
+	r := g.body(t)
+	if r.ID != "20260101-1" || r.Tool != "click" || !r.OK || r.Data == nil || len(r.Data) != 0 || r.Error != nil {
 		t.Errorf("%+v", r)
+	}
+	if bk := g.keys(t, g.Body); len(bk) != 4 || bk["error"] != nil {
+		t.Errorf("成功の body は id・tool・ok・data だけ：%s", g.Body)
 	}
 	if e.sink.auths[0] != "Bearer "+testToken {
 		t.Errorf("auth %q", e.sink.auths[0])
@@ -197,11 +321,58 @@ func TestRestAcceptAndDeliver(t *testing.T) {
 	if fi := e.s(); len(fi.clicks) != 1 || fi.clicks[0] != [2]int{3, 4} {
 		t.Errorf("clicks %v", fi.clicks)
 	}
-	// エラーの結果も同じ形で届く
+	// 失敗の結果：ok=false・error{code,message}。data は持たない
 	e.post(t, testToken, `{"id":"e1","tool":"click","arguments":{}}`)
 	e.waitSink(t)
-	if r := e.sink.results[1]; !r.IsError || r.ID != "e1" {
+	g = e.sink.envs[1]
+	r = g.body(t)
+	if r.ID != "e1" || r.OK || r.Error == nil || r.Error.Code != "invalid_argument" || r.Error.Message == "" || r.Data != nil {
 		t.Errorf("%+v", r)
+	}
+	if bk := g.keys(t, g.Body); len(bk) != 4 || bk["data"] != nil || bk["ok"] == nil {
+		t.Errorf("失敗の body は id・tool・ok・error だけ：%s", g.Body)
+	}
+}
+
+func TestRestSentAtFormat(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.post(t, testToken, `{"id":"f","tool":"click","arguments":{"x":1,"y":1}}`)
+	e.waitSink(t)
+	if at := e.sink.envs[0].SentAt; !reSentAt.MatchString(at) {
+		t.Errorf("sent_at の形：%q", at)
+	}
+}
+
+func TestRestResultExecCommandShape(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.post(t, testToken, `{"id":"x1","tool":"exec_command","arguments":{"command":"echo hi& exit /b 3"}}`)
+	e.waitSink(t)
+	r := e.sink.envs[0].body(t)
+	var code int
+	var out string
+	json.Unmarshal(r.Data["exit_code"], &code)
+	json.Unmarshal(r.Data["stdout"], &out)
+	if !r.OK || code != 3 || !strings.Contains(out, "hi") || r.Data["stderr"] == nil || r.Data["stdout_omitted_bytes"] == nil || r.Data["stderr_omitted_bytes"] == nil {
+		t.Errorf("exec_command の data：%+v", r.Data)
+	}
+}
+
+func TestRestStartJobShape(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.post(t, testToken, `{"id":"j1","tool":"start_job","arguments":{"kind":"exec_command","args":{"command":"echo hi"}}}`)
+	e.waitSink(t)
+	r := e.sink.envs[0].body(t)
+	if !r.OK || string(r.Data["job_id"]) != "1" {
+		t.Errorf("start_job の data：%+v", r.Data)
+	}
+	e.post(t, testToken, `{"id":"j2","tool":"stop_job","arguments":{"job_id":1}}`)
+	e.waitSink(t)
+	r = e.sink.envs[1].body(t)
+	if !r.OK || string(r.Data["job_id"]) != "1" || r.Data["state"] == nil {
+		t.Errorf("stop_job の data：%+v", r.Data)
 	}
 }
 
@@ -218,9 +389,11 @@ func TestRestDuplicateRunningID(t *testing.T) {
 	if c != 202 {
 		t.Fatal(c)
 	}
-	if c, _ := e.post(t, testToken, `{"id":"w","tool":"click","arguments":{"x":1,"y":1}}`); c != 409 {
+	c, b := e.post(t, testToken, `{"id":"w","tool":"click","arguments":{"x":1,"y":1}}`)
+	if c != 409 {
 		t.Errorf("同じ id：%d", c)
 	}
+	wantErrBody(t, "409", b, "already_exists")
 	e.waitSink(t)
 	// 終わったあとは同じ id を受ける
 	if c, _ := e.post(t, testToken, `{"id":"w","tool":"click","arguments":{"x":1,"y":1}}`); c != 202 {
@@ -245,12 +418,15 @@ func TestRestScreenshotSentInMemory(t *testing.T) {
 	defer e.close()
 	e.post(t, testToken, `{"id":"s1","tool":"screenshot"}`)
 	e.waitSink(t)
-	r := e.sink.results[0]
-	if r.IsError || len(r.Shots) != 1 || !strings.HasSuffix(r.Shots[0], ".png") || !strings.Contains(r.Text, r.Shots[0]) {
-		t.Fatalf("%+v", r)
+	r := e.sink.envs[0].body(t)
+	var taken, png string
+	json.Unmarshal(r.Data["taken_at"], &taken)
+	json.Unmarshal(r.Data["png"], &png)
+	if !r.OK || len(r.Data) != 2 || !reSentAt.MatchString(taken) {
+		t.Fatalf("screenshot の data：%+v", r.Data)
 	}
-	if e.sink.files[r.Shots[0]] != "png" {
-		t.Errorf("画像が届かない：%v", e.sink.files)
+	if raw, err := base64.StdEncoding.DecodeString(png); err != nil || string(raw) != "png" {
+		t.Errorf("png の base64：%q %v", png, err)
 	}
 	e.rs.wg.Wait()
 	if left := shotFiles(e.dir); len(left) != 0 {
@@ -271,13 +447,48 @@ func TestRestFailedDeliveryDropsResultWritesShots(t *testing.T) {
 	if len(left) != 1 {
 		t.Fatalf("shots に書かれていない：%v", left)
 	}
+	if !reShot.MatchString(filepath.Base(left[0])) {
+		t.Errorf("ファイル名はキャプチャ時刻（20261217-120005.100.png）：%s", left[0])
+	}
 	if b, _ := ioutil.ReadFile(left[0]); string(b) != "png" {
 		t.Errorf("中身 %q", b)
 	}
 	e.lmu.Lock()
 	defer e.lmu.Unlock()
-	if last := e.logs[len(e.logs)-1]; !strings.Contains(last, "捨てた") || !strings.Contains(last, "s2") || !strings.Contains(last, filepath.Base(left[0])) {
+	if last := e.logs[len(e.logs)-1]; !strings.Contains(last, "捨てた") || !strings.Contains(last, "s2") || !strings.Contains(last, filepath.Base(left[0])) || !strings.Contains(last, "500") {
 		t.Errorf("log %q", last)
+	}
+}
+
+// 画像のないコマンドが送れなかったときは、何も保存しない。
+func TestRestFailedDeliveryWithoutImage(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.sink.status = 500
+	e.post(t, testToken, `{"id":"c9","tool":"click","arguments":{"x":1,"y":1}}`)
+	e.rs.wg.Wait()
+	if e.sink.hits != restSendAttempts || len(shotFiles(e.dir)) != 0 {
+		t.Errorf("hits=%d files=%v", e.sink.hits, shotFiles(e.dir))
+	}
+}
+
+// リトライ：2xx 以外は最大 3 回。途中で 2xx になればそこで止める。待ちは 2 秒・10 秒。
+func TestRestRetryThenSuccess(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.sink.failures = 2
+	e.post(t, testToken, `{"id":"r1","tool":"screenshot"}`)
+	e.waitSink(t)
+	e.rs.wg.Wait()
+	if e.sink.hits != 3 || len(e.sink.envs) != 1 {
+		t.Errorf("hits=%d envs=%d", e.sink.hits, len(e.sink.envs))
+	}
+	if left := shotFiles(e.dir); len(left) != 0 {
+		t.Errorf("送れたのに保存した：%v", left)
+	}
+	if rs, err := newRestServer(&server{}, restConfig{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
+		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || restSendAttempts != 3 {
+		t.Errorf("既定のリトライ：%v %v", rs, err)
 	}
 }
 
@@ -331,24 +542,51 @@ func TestRestExampleConfig(t *testing.T) {
 }
 
 func TestRestNotifyStarted(t *testing.T) {
+	old := version
+	version = "9.8.7"
+	defer func() { version = old }()
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
-	e.rs.notifyStarted(time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local))
+	jst := time.FixedZone("JST", 9*3600)
+	e.rs.now = func() time.Time { return time.Date(2026, 12, 17, 12, 0, 0, 0, jst) }
+	e.rs.notifyStarted()
 	e.waitSink(t)
 	e.sink.mu.Lock()
 	defer e.sink.mu.Unlock()
-	if len(e.sink.results) != 1 {
-		t.Fatalf("知らせが %d 件", len(e.sink.results))
+	if len(e.sink.envs) != 1 {
+		t.Fatalf("知らせが %d 件", len(e.sink.envs))
 	}
-	want := restResult{ID: "agent-started-20261216-120000.000", Tool: "agent_started", Text: "started", Shots: []string{}}
-	got := e.sink.results[0]
-	if got.ID != want.ID || got.Tool != want.Tool || got.IsError || got.Text != want.Text || len(got.Shots) != 0 {
-		t.Errorf("知らせの中身：%+v", got)
+	g := e.sink.envs[0]
+	if g.Type != "started" || g.SentAt != "2026-12-17T12:00:00.000+09:00" || g.Agent.Version != "9.8.7" || g.ctype != "application/json" {
+		t.Errorf("知らせの中身：%s", g.raw)
 	}
-	if !restIDOK(got.ID) {
-		t.Errorf("id に使えない文字：%s", got.ID)
+	if keys := g.keys(t, g.raw); len(keys) != 3 || keys["body"] != nil {
+		t.Errorf("started は body を持たない：%s", g.raw)
 	}
 	if e.sink.auths[0] != "Bearer "+testToken {
 		t.Errorf("Authorization：%q", e.sink.auths[0])
+	}
+}
+
+// 起動通知も同じリトライ。全部だめでも Agent は動き続け、stderr に 1 行出す。
+func TestRestNotifyStartedFails(t *testing.T) {
+	e := newRestEnv(t, []string{"127.0.0.1"})
+	defer e.close()
+	e.sink.status = 503
+	e.rs.notifyStarted()
+	e.rs.wg.Wait()
+	if e.sink.hits != restSendAttempts {
+		t.Errorf("送った回数 %d", e.sink.hits)
+	}
+	e.lmu.Lock()
+	defer e.lmu.Unlock()
+	if last := e.logs[len(e.logs)-1]; !strings.Contains(last, "捨てた") || !strings.Contains(last, "started") || !strings.Contains(last, "503") {
+		t.Errorf("log %q", last)
+	}
+}
+
+func TestVersionDefault(t *testing.T) {
+	if version != "dev" {
+		t.Errorf("ビルドで埋め込まないときは dev：%q", version)
 	}
 }

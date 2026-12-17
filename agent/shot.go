@@ -2,16 +2,11 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
-	"sync"
 	"time"
 )
-
-const shotMsLayout = "2006-01-02 15:04:05.000"
 
 // 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
 var shotDirSetting = "shots"
@@ -30,40 +25,6 @@ type shooter interface {
 	Encode(raw *rawShot, w io.Writer) error
 }
 
-// memShot はメモリにある 1 枚の PNG。
-type memShot struct {
-	name string
-	data []byte
-}
-
-// memShots は、REST で受けた命令の画像をメモリに集める入れ物。送り終えたら free で手放す。
-type memShots struct {
-	mu    sync.Mutex
-	items []memShot
-}
-
-func (m *memShots) add(name string, data []byte) {
-	m.mu.Lock()
-	m.items = append(m.items, memShot{name, data})
-	m.mu.Unlock()
-}
-
-// list は名前の順に返す。
-func (m *memShots) list() []memShot {
-	m.mu.Lock()
-	res := append([]memShot(nil), m.items...)
-	m.mu.Unlock()
-	sort.Slice(res, func(i, j int) bool { return res[i].name < res[j].name })
-	return res
-}
-
-// free は持っている分を手放す。
-func (m *memShots) free() {
-	m.mu.Lock()
-	m.items = nil
-	m.mu.Unlock()
-}
-
 // encodeShot は raw を PNG にしてメモリに入れる。
 func encodeShot(sh shooter, raw *rawShot) ([]byte, error) {
 	var buf bytes.Buffer
@@ -72,8 +33,6 @@ func encodeShot(sh shooter, raw *rawShot) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
-
-func msOf(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
 // shotsRoot は保存先のフォルダー。Agent の実行ファイルと同じフォルダーの shots。
 func (s *server) shotsRoot() string {
@@ -102,22 +61,19 @@ func (s *server) shooterOrReal() shooter {
 	return theShooter
 }
 
-// screenshotMem は tool screenshot。撮った PNG をファイルにせず mem に入れ、結果には名前を書く。
-func (s *server) screenshotMem(mem *memShots) map[string]interface{} {
+// screenshot は tool screenshot。撮った PNG はファイルにせず結果に持たせる（送れなかったときだけ deliver が書く）。
+func (s *server) screenshot() toolOut {
 	at := time.Now()
-	name := at.Format("20060102-150405.000") + ".png"
 	sh := s.shooterOrReal()
-	t0 := time.Now()
 	raw, err := sh.Grab()
-	grab := time.Since(t0)
 	if err != nil {
-		return toolResult("screenshot に失敗："+err.Error(), true)
+		return toolInternal("screenshot に失敗：" + err.Error())
 	}
-	w, h := raw.w, raw.h
 	data, err := encodeShot(sh, raw)
 	if err != nil {
-		return toolResult("screenshot に失敗："+err.Error(), true)
+		return toolInternal("screenshot に失敗：" + err.Error())
 	}
-	mem.add(name, data)
-	return toolResult(fmt.Sprintf("name: %s\nwidth: %d\nheight: %d\ntime: %s\ngrab_ms: %.1f\n", name, w, h, at.Format(shotMsLayout), msOf(grab)), false)
+	out := toolOK(map[string]interface{}{"taken_at": at.Format(timeLayoutMs)})
+	out.png, out.takenAt = data, at
+	return out
 }

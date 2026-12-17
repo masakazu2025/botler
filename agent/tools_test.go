@@ -24,11 +24,6 @@ func (f *fakeInput) PressKey(k keyCombo) error {
 	return nil
 }
 
-// callTool は空の mem を渡して tool を動かす（テスト用）。
-func (s *server) callTool(name string, args json.RawMessage) map[string]interface{} {
-	return s.callToolMem(name, args, &memShots{})
-}
-
 func TestToolList(t *testing.T) {
 	if n := len(toolNames); n != 8 {
 		t.Errorf("tool は 8 つ：%d 個", n)
@@ -41,15 +36,15 @@ func TestToolList(t *testing.T) {
 	if knownTool("nope") {
 		t.Error("知らない tool を知っていると言っている")
 	}
-	if r := (&server{input: &fakeInput{}}).callTool("nope", nil); r["isError"] != true {
-		t.Error("知らない tool は isError のはず")
+	if r := (&server{input: &fakeInput{}}).callTool("nope", nil); r.ok {
+		t.Error("知らない tool は失敗のはず")
 	}
 }
 
 func TestToolsCall(t *testing.T) {
 	f := &fakeInput{}
 	s := &server{input: f}
-	r := []map[string]interface{}{
+	r := []toolOut{
 		s.callTool("click", json.RawMessage(`{"x":10,"y":20}`)),
 		s.callTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
 		s.callTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
@@ -61,9 +56,27 @@ func TestToolsCall(t *testing.T) {
 	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != 0x11 {
 		t.Errorf("keys=%v", f.keys)
 	}
-	isErr := func(i int) bool { return r[i]["isError"].(bool) }
+	isErr := func(i int) bool { return !r[i].ok }
 	if isErr(0) || isErr(1) || !isErr(2) || !isErr(3) {
-		t.Errorf("isError が合わない：%v", r)
+		t.Errorf("成否が合わない：%v", r)
+	}
+}
+
+// 引数の不正は invalid_argument、click・press_key の data は {}。
+func TestToolCodes(t *testing.T) {
+	s := &server{input: &fakeInput{}}
+	for name, args := range map[string]string{
+		"click": `{"x":1}`, "press_key": `{"key":"Tab"}`, "focus_window": `{}`,
+		"exec_command": `{}`, "start_job": `{}`, "job_status": `{}`, "stop_job": `{}`, "nope": `{}`,
+	} {
+		if r := s.callTool(name, json.RawMessage(args)); r.ok || r.code != codeInvalidArgument || r.message == "" {
+			t.Errorf("%s：%+v", name, r)
+		}
+	}
+	for name, args := range map[string]string{"click": `{"x":1,"y":2}`, "press_key": `{"key":"VK_TAB"}`} {
+		if r := s.callTool(name, json.RawMessage(args)); !r.ok || len(r.data) != 0 || r.data == nil {
+			t.Errorf("%s の data は {} のはず：%+v", name, r)
+		}
 	}
 }
 
@@ -154,11 +167,11 @@ func TestFocusWindowTool(t *testing.T) {
 	if len(f.focus) != 1 || f.focus[0] != "メモ" {
 		t.Errorf("focus: %v", f.focus)
 	}
-	if r1["isError"] != false {
-		t.Errorf("1: %v", r1)
+	if !r1.ok || r1.data["title"] != "T:メモ" {
+		t.Errorf("1: %+v", r1)
 	}
-	if r2["isError"] != true {
-		t.Errorf("2: %v", r2)
+	if r2.ok || r2.code != codeInvalidArgument {
+		t.Errorf("2: %+v", r2)
 	}
 	if !knownTool("focus_window") {
 		t.Errorf("tool の一覧に focus_window がない")

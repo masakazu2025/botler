@@ -208,41 +208,41 @@ func parseJobID(args json.RawMessage, tool string) (int, error) {
 	return int(*a.JobID), nil
 }
 
-func (s *server) startJob(args json.RawMessage) map[string]interface{} {
+func (s *server) startJob(args json.RawMessage) toolOut {
 	var a struct {
 		Kind *string         `json:"kind"`
 		Args json.RawMessage `json:"args"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil || a.Kind == nil {
-		return toolResult("start_job には文字列の kind と、オブジェクトの args が要る", true)
+		return toolInvalid("start_job には文字列の kind と、オブジェクトの args が要る")
 	}
 	parse, ok := jobKinds[*a.Kind]
 	if !ok {
-		return toolResult(fmt.Sprintf("起動していない。kind %q は並列では動かせない（画面の入力を使うものと知らないものは断る）。許可している kind：%s", *a.Kind, jobKindNames()), true)
+		return toolInvalid(fmt.Sprintf("起動していない。kind %q は並列では動かせない（画面の入力を使うものと知らないものは断る）。許可している kind：%s", *a.Kind, jobKindNames()))
 	}
 	var obj map[string]json.RawMessage
 	if len(a.Args) == 0 || json.Unmarshal(a.Args, &obj) != nil || obj == nil {
-		return toolResult("起動していない。args はオブジェクトで書く", true)
+		return toolInvalid("起動していない。args はオブジェクトで書く")
 	}
 	st, err := parse(s, a.Args)
 	if err != nil {
-		return toolResult("起動していない。args がおかしい："+err.Error(), true)
+		return toolInvalid("起動していない。args がおかしい：" + err.Error())
 	}
 	id, err := s.jobs.start(st)
 	if err != nil {
-		return toolResult(err.Error(), true)
+		return toolInternal(err.Error())
 	}
-	return toolResult(fmt.Sprintf("job_id: %d\nstate: running\n", id), false)
+	return toolOK(map[string]interface{}{"job_id": id})
 }
 
-func (s *server) jobStatus(args json.RawMessage) map[string]interface{} {
+func (s *server) jobStatus(args json.RawMessage) toolOut {
 	id, err := parseJobID(args, jobStatusToolName)
 	if err != nil {
-		return toolResult(err.Error(), true)
+		return toolInvalid(err.Error())
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolResult(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs), true)
+		return toolInternal(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs))
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
@@ -254,42 +254,39 @@ func (s *server) jobStatus(args json.RawMessage) map[string]interface{} {
 	if !live {
 		stdout, stderr = ep.so.snapshot(), ep.se.snapshot()
 	}
-
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "job_id: %d\nstate: %s\n", id, state)
+	var exit interface{} // exited のときだけ整数。それ以外は null
 	if hasExit {
-		fmt.Fprintf(&sb, "exit_code: %d\n", code)
-	} else if !live {
-		sb.WriteString("exit_code: なし\n")
+		exit = code
 	}
-	if stdout.omitted > 0 {
-		fmt.Fprintf(&sb, "stdout_truncated: true（上限 %d バイト。先頭と末尾だけ、間の %d バイトを省いた）\n", j.maxOutput, stdout.omitted)
-	}
-	if stderr.omitted > 0 {
-		fmt.Fprintf(&sb, "stderr_truncated: true（上限 %d バイト。先頭と末尾だけ、間の %d バイトを省いた）\n", j.maxOutput, stderr.omitted)
-	}
-	sb.WriteString("--- stdout ---\n")
-	sb.WriteString(decodeCapLive(stdout, live, oemToUTF8))
-	sb.WriteString("\n--- stderr ---\n")
-	sb.WriteString(decodeCapLive(stderr, live, oemToUTF8))
-	sb.WriteString("\n")
-	return toolResult(sb.String(), false)
+	return toolOK(map[string]interface{}{
+		"job_id":               id,
+		"kind":                 execCommandKindKey,
+		"state":                state,
+		"exit_code":            exit,
+		"stdout":               decodeCapLive(stdout, live, oemToUTF8),
+		"stderr":               decodeCapLive(stderr, live, oemToUTF8),
+		"stdout_omitted_bytes": stdout.omitted,
+		"stderr_omitted_bytes": stderr.omitted,
+	})
 }
 
-func (s *server) stopJob(args json.RawMessage) map[string]interface{} {
+func (s *server) stopJob(args json.RawMessage) toolOut {
 	id, err := parseJobID(args, stopJobToolName)
 	if err != nil {
-		return toolResult(err.Error(), true)
+		return toolInvalid(err.Error())
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolResult(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id), true)
+		return toolInternal(fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id))
+	}
+	data := func(state string) toolOut {
+		return toolOK(map[string]interface{}{"job_id": id, "state": state})
 	}
 	j.mu.Lock()
 	if j.state != jobStateRunning {
 		st := j.state
 		j.mu.Unlock()
-		return toolResult(fmt.Sprintf("job_id: %d\nすでに終わっている。state: %s\n", id, st), false)
+		return data(st) // すでに終わっている
 	}
 	j.stopReq = true
 	j.mu.Unlock()
@@ -297,7 +294,7 @@ func (s *server) stopJob(args json.RawMessage) map[string]interface{} {
 	select {
 	case <-j.done:
 	case <-time.After(jobStopWait):
-		return toolResult(fmt.Sprintf("job_id: %d\n止める指示を出した（%s 待ったが、後始末がまだ終わっていない）。job_status で state を見る\n", id, jobStopWait), false)
+		return data(jobStateRunning) // 止める指示は出したが、後始末がまだ。job_status で見る
 	}
-	return toolResult(fmt.Sprintf("job_id: %d\nstate: stopped\n", id), false)
+	return data(jobStateStopped)
 }

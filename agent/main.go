@@ -1,13 +1,15 @@
 // botler の Agent。REST で命令を受け、Windows の入力を SendInput で送る。
-// 取り決めは REST.md。botler.json に "rest" の節がなければ、受け口がないので理由を出して終わる。
+// 取り決めは rest/README.md。botler.json に "rest" の節がなければ、受け口がないので理由を出して終わる。
 package main
 
 import (
 	"fmt"
 	"net"
 	"os"
-	"time"
 )
+
+// version は Agent のバージョン。ビルドのとき -ldflags "-X main.version=..." で埋め込む。
+var version = "dev"
 
 func main() {
 	if !acquireSingle() {
@@ -20,7 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 	if cfg.Rest == nil {
-		fmt.Fprintln(os.Stderr, "botler agent: 受け口がない。botler.json に \"rest\" の節を書く（REST.md）")
+		fmt.Fprintln(os.Stderr, "botler agent: 受け口がない。botler.json に \"rest\" の節を書く（rest/README.md）")
 		os.Exit(1)
 	}
 	applyConfig(cfg)
@@ -37,7 +39,7 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 開いた", cfg.Rest.Listen)
-	rs.notifyStarted(time.Now())
+	rs.notifyStarted()
 	err = rs.httpServer(cfg.Rest.Listen).Serve(ln)
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 止まった：", err)
 	os.Exit(1)

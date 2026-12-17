@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // inputSender は入力を送る側。テストでは差し替える。
@@ -37,15 +38,43 @@ func usesScreenInput(tool string) bool { return screenInputTools[tool] }
 // toolNames は受け付ける tool の名前。REST はこの名前で受ける。
 var toolNames = []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"}
 
-func toolResult(text string, isError bool) map[string]interface{} {
-	return map[string]interface{}{
-		"content": []interface{}{map[string]interface{}{"type": "text", "text": text}},
-		"isError": isError,
-	}
+// エラーの code（rest/README.md の表）。
+const (
+	codeInvalidArgument  = "invalid_argument"
+	codeInternal         = "internal"
+	codeDeadlineExceeded = "deadline_exceeded"
+	timeLayoutMs         = "2006-01-02T15:04:05.000-07:00" // RFC 3339・ローカル時刻・ミリ秒まで
+	shotFileNameLayout   = "20060102-150405.000"
+)
+
+// toolOut は tool 1 回の結果。ok なら data、そうでなければ code・message（と errData）を持つ。
+type toolOut struct {
+	ok      bool
+	data    map[string]interface{}
+	code    string
+	message string
+	errData map[string]interface{} // 失敗でも返す部分的な結果（exec_command のタイムアウト）
+
+	// screenshot のときだけ。送れなかったときにファイルへ書くために持つ（data["png"] は送る直前に入れる）
+	png     []byte
+	takenAt time.Time
 }
 
-// callToolMem は tool を 1 つ動かす。mem が nil でなければ、screenshot の画像をファイルにせず mem に入れる（REST は必ず渡す）。
-func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) map[string]interface{} {
+func toolOK(data map[string]interface{}) toolOut {
+	if data == nil {
+		data = map[string]interface{}{}
+	}
+	return toolOut{ok: true, data: data}
+}
+
+func toolFail(code, msg string) toolOut { return toolOut{code: code, message: msg} }
+
+func toolInvalid(msg string) toolOut { return toolFail(codeInvalidArgument, msg) }
+
+func toolInternal(msg string) toolOut { return toolFail(codeInternal, msg) }
+
+// callTool は tool を 1 つ動かす。
+func (s *server) callTool(name string, args json.RawMessage) toolOut {
 	if usesScreenInput(name) {
 		s.inputMu.Lock()
 		defer s.inputMu.Unlock()
@@ -57,45 +86,42 @@ func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) m
 			Y *float64 `json:"y"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil || a.X == nil || a.Y == nil {
-			return toolResult("click には数値の x, y が要る", true)
+			return toolInvalid("click には数値の x, y が要る")
 		}
 		x, y := int(*a.X), int(*a.Y)
 		if err := s.input.Click(x, y); err != nil {
-			return toolResult("click に失敗："+err.Error(), true)
+			return toolInternal("click に失敗：" + err.Error())
 		}
-		return toolResult(fmt.Sprintf("clicked (%d, %d)", x, y), false)
+		return toolOK(nil)
 	case "press_key":
 		var a struct {
 			Key *string `json:"key"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil || a.Key == nil {
-			return toolResult("press_key には文字列の key が要る", true)
+			return toolInvalid("press_key には文字列の key が要る")
 		}
 		k, err := parseKey(*a.Key)
 		if err != nil {
-			return toolResult(err.Error(), true)
+			return toolInvalid(err.Error())
 		}
 		if err := s.input.PressKey(k); err != nil {
-			return toolResult("press_key に失敗："+err.Error(), true)
+			return toolInternal("press_key に失敗：" + err.Error())
 		}
-		return toolResult("pressed "+*a.Key, false)
+		return toolOK(nil)
 	case "focus_window":
 		var a struct {
 			Title *string `json:"title"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil || a.Title == nil {
-			return toolResult("focus_window には文字列の title が要る", true)
+			return toolInvalid("focus_window には文字列の title が要る")
 		}
 		t, err := s.input.FocusWindow(*a.Title)
 		if err != nil {
-			return toolResult("focus_window に失敗："+err.Error(), true)
+			return toolInternal("focus_window に失敗：" + err.Error())
 		}
-		return toolResult("focused "+t, false)
+		return toolOK(map[string]interface{}{"title": t})
 	case "screenshot":
-		if mem == nil {
-			return toolResult("screenshot に失敗：画像の入れ物がない", true)
-		}
-		return s.screenshotMem(mem)
+		return s.screenshot()
 	case "exec_command":
 		return s.execCommand(args)
 	case "start_job":
@@ -105,5 +131,5 @@ func (s *server) callToolMem(name string, args json.RawMessage, mem *memShots) m
 	case "stop_job":
 		return s.stopJob(args)
 	}
-	return toolResult("知らない tool："+name, true)
+	return toolInvalid(fmt.Sprintf("知らない tool：%s", name))
 }

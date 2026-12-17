@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/ioutil"
-	"mime/multipart"
 	"net"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,7 +19,7 @@ import (
 	"time"
 )
 
-// REST の受け口。取り決めは REST.md。tool は callToolMem で動かす（画面の入力の鍵・並列のルールは tools.go）。
+// REST の受け口。取り決めは rest/README.md。tool は callTool で動かす（画面の入力の鍵・並列のルールは tools.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
@@ -103,7 +102,8 @@ type restServer struct {
 	resultURL string
 	rawToken  string
 	client    *http.Client
-	retryWait []time.Duration // 送り直しの前の待ち（restSendAttempts-1 個）
+	retryWait []time.Duration  // 送り直しの前の待ち（restSendAttempts-1 個）
+	now       func() time.Time // sent_at の時刻。テストでは差し替える
 	logf      func(format string, a ...interface{})
 
 	mu      sync.Mutex
@@ -124,6 +124,7 @@ func newRestServer(s *server, rc restConfig) (*restServer, error) {
 		resultURL: rc.ResultURL,
 		client:    &http.Client{Timeout: 30 * time.Second},
 		retryWait: []time.Duration{2 * time.Second, 10 * time.Second},
+		now:       time.Now,
 		logf: func(format string, a ...interface{}) {
 			fmt.Fprintf(os.Stderr, "botler agent: rest: "+format+"\n", a...)
 		},
@@ -176,30 +177,31 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func restErr(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+// restErr は受信の拒否。{"error":{"code":...,"message":...}} を返す。code は rest/README.md の表。
+func restErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]interface{}{"error": map[string]string{"code": code, "message": msg}})
 }
 
 func (r *restServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !r.allowed(req.RemoteAddr) {
 		r.logf("断った（IP が allow にない）：%s %s %s", req.RemoteAddr, req.Method, req.URL.Path)
-		restErr(w, http.StatusForbidden, "forbidden")
+		restErr(w, http.StatusForbidden, "permission_denied", "送信元 IP が allow にない")
 		return
 	}
 	if !r.tokenOK(req.Header.Get("Authorization")) {
 		r.logf("断った（トークンが違う・ない）：%s %s %s", req.RemoteAddr, req.Method, req.URL.Path)
-		restErr(w, http.StatusUnauthorized, "unauthorized")
+		restErr(w, http.StatusUnauthorized, "unauthenticated", "トークンが違う、または Authorization ヘッダーがない")
 		return
 	}
 	switch {
 	case req.URL.Path == "/commands":
 		if req.Method != http.MethodPost {
-			restErr(w, http.StatusMethodNotAllowed, "POST only")
+			restErr(w, http.StatusMethodNotAllowed, "unimplemented", "POST だけ受ける")
 			return
 		}
 		r.handleCommand(w, req)
 	default:
-		restErr(w, http.StatusNotFound, "not found")
+		restErr(w, http.StatusNotFound, "not_found", "知らないパス")
 	}
 }
 
@@ -231,7 +233,7 @@ func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
 	body, err := ioutil.ReadAll(http.MaxBytesReader(w, req.Body, restMaxBodyBytes))
 	if err != nil {
 		r.logf("断った（本文が読めない・大きすぎる）：%s", req.RemoteAddr)
-		restErr(w, http.StatusBadRequest, "body unreadable or too large")
+		restErr(w, http.StatusBadRequest, "invalid_argument", "本文が読めない、または 1 MiB を超えている")
 		return
 	}
 	var c struct {
@@ -241,17 +243,17 @@ func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
 	}
 	if err := json.Unmarshal(body, &c); err != nil {
 		r.logf("断った（JSON でない）：%s", req.RemoteAddr)
-		restErr(w, http.StatusBadRequest, "invalid JSON")
+		restErr(w, http.StatusBadRequest, "invalid_argument", "JSON として読めない")
 		return
 	}
 	if !restIDOK(c.ID) {
 		r.logf("断った（id が使えない）：%s", req.RemoteAddr)
-		restErr(w, http.StatusBadRequest, "id must be 1-128 chars of A-Z a-z 0-9 . _ - :")
+		restErr(w, http.StatusBadRequest, "invalid_argument", "id は 1〜128 文字の A-Z a-z 0-9 . _ - : だけ")
 		return
 	}
 	if !knownTool(c.Tool) {
 		r.logf("断った（知らない tool %q）：id=%s", c.Tool, c.ID)
-		restErr(w, http.StatusBadRequest, "unknown tool")
+		restErr(w, http.StatusBadRequest, "invalid_argument", "知らない tool："+c.Tool)
 		return
 	}
 	args := bytes.TrimSpace(c.Arguments)
@@ -262,7 +264,7 @@ func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
 	if r.running[c.ID] {
 		r.mu.Unlock()
 		r.logf("断った（id が実行中）：id=%s", c.ID)
-		restErr(w, http.StatusConflict, "id is running")
+		restErr(w, http.StatusConflict, "already_exists", "id "+c.ID+" は実行中")
 		return
 	}
 	r.running[c.ID] = true
@@ -273,129 +275,123 @@ func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": c.ID, "state": "accepted"})
 }
 
-type restResult struct {
-	ID      string   `json:"id"`
-	Tool    string   `json:"tool"`
-	IsError bool     `json:"is_error"`
-	Text    string   `json:"text"`
-	Shots   []string `json:"shots"`
+// envelope は送信の共通の包み（rest/README.md「エンベロープ」）。body は started のとき省く。
+type envelope struct {
+	Type   string      `json:"type"`
+	SentAt string      `json:"sent_at"`
+	Agent  agentInfo   `json:"agent"`
+	Body   interface{} `json:"body,omitempty"`
+}
+
+type agentInfo struct {
+	Version string `json:"version"`
+}
+
+// resultBody は type が result の body。ok なら data、そうでなければ error を持つ。
+type resultBody struct {
+	ID    string       `json:"id"`
+	Tool  string       `json:"tool"`
+	OK    bool         `json:"ok"`
+	Data  interface{}  `json:"data,omitempty"`
+	Error *resultError `json:"error,omitempty"`
+}
+
+type resultError struct {
+	Code    string      `json:"code"`
+	Message string      `json:"message"`
+	Data    interface{} `json:"data,omitempty"`
+}
+
+// toBody は tool の結果を送る body にする。screenshot の PNG はここで base64 にする。
+func (o toolOut) toBody(id, tool string) resultBody {
+	b := resultBody{ID: id, Tool: tool, OK: o.ok}
+	if !o.ok {
+		e := &resultError{Code: o.code, Message: o.message}
+		if o.errData != nil {
+			e.Data = o.errData
+		}
+		b.Error = e
+		return b
+	}
+	data := make(map[string]interface{}, len(o.data)+1)
+	for k, v := range o.data {
+		data[k] = v
+	}
+	if o.png != nil {
+		data["png"] = base64.StdEncoding.EncodeToString(o.png)
+	}
+	b.Data = data
+	return b
 }
 
 func (r *restServer) run(id, tool string, args []byte) {
 	defer r.wg.Done()
-	mem := &memShots{}
-	res := r.s.callToolMem(tool, args, mem)
+	out := r.s.callTool(tool, args)
 	r.mu.Lock()
 	delete(r.running, id)
 	r.mu.Unlock()
-	out := restResult{ID: id, Tool: tool, Shots: []string{}}
-	out.IsError, _ = res["isError"].(bool)
-	if cs, ok := res["content"].([]interface{}); ok && len(cs) > 0 {
-		if m, ok := cs[0].(map[string]interface{}); ok {
-			out.Text, _ = m["text"].(string)
-		}
-	}
-	shots := mem.list()
-	for _, sh := range shots {
-		out.Shots = append(out.Shots, sh.name)
-	}
-	r.deliver(out, shots)
-	mem.free()
+	body := out.toBody(id, tool)
+	out.data = nil // base64 を作ったあとは、生の PNG だけ持てばよい
+	r.deliver(id, "result", body, out.png, out.takenAt)
 }
 
-// notifyStarted は起動の知らせ（tool が agent_started の結果）を裏で 1 回送る。命令の受け付けは待たせない。
+// notifyStarted は起動通知（type: started）を裏で 1 回送る。命令の受け付けは待たせない。
 // 送り方は結果と同じ（deliver）。届かなくても Agent は動き続ける。
-func (r *restServer) notifyStarted(now time.Time) {
-	out := restResult{
-		ID:    "agent-started-" + now.Format("20060102-150405.000"),
-		Tool:  "agent_started",
-		Text:  "started",
-		Shots: []string{},
-	}
+func (r *restServer) notifyStarted() {
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
-		r.deliver(out, nil)
+		r.deliver("started", "started", nil, nil, time.Time{})
 	}()
 }
 
-// deliver は結果を result_url に multipart/form-data で送る。1 つ目のパート "result" が JSON、
-// 続けて画像ごとに "shot" のパート（メモリの PNG をそのまま流す）。
-// 2xx でなければ間をあけて送り直す。全部だめなら結果は捨て、画像を shots にファイルで書いて stderr に出す。
-func (r *restServer) deliver(out restResult, shots []memShot) {
+// deliver は envelope を result_url に JSON 1 つで POST する。body は started のとき nil。
+// 2xx でなければ間をあけて送り直す。全部だめなら結果は捨て、画像（png）をキャプチャ時刻の名前で shots に書き、stderr に 1 行出す。
+func (r *restServer) deliver(label, typ string, body interface{}, png []byte, takenAt time.Time) {
 	var last string
 	for i := 0; i < restSendAttempts; i++ {
 		if i > 0 {
 			time.Sleep(r.retryWait[i-1])
 		}
-		pr, pw := io.Pipe()
-		mw := multipart.NewWriter(pw)
-		go func() { pw.CloseWithError(writeResultParts(mw, out, shots)) }()
-		req, err := http.NewRequest("POST", r.resultURL, pr)
+		env := envelope{Type: typ, SentAt: r.now().Format(timeLayoutMs), Agent: agentInfo{Version: version}, Body: body}
+		buf, err := json.Marshal(env)
 		if err != nil {
-			pr.Close()
 			last = err.Error()
 			break
 		}
-		req.Header.Set("Content-Type", mw.FormDataContentType())
-		req.Header.Set("Authorization", "Bearer "+r.rawToken)
-		resp, err := r.client.Do(req)
-		pr.Close()
+		req, err := http.NewRequest("POST", r.resultURL, bytes.NewReader(buf))
 		if err != nil {
 			last = err.Error()
-			r.logf("結果を送れない（%d/%d 回目）：id=%s %v", i+1, restSendAttempts, out.ID, err)
+			break
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+r.rawToken)
+		resp, err := r.client.Do(req)
+		if err != nil {
+			last = err.Error()
+			r.logf("%sを送れない（%d/%d 回目）：id=%s %v", typ, i+1, restSendAttempts, label, err)
 			continue
 		}
 		io.Copy(ioutil.Discard, io.LimitReader(resp.Body, 1<<16))
 		resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
-			r.logf("結果を送った：id=%s 画像 %d 枚", out.ID, len(shots))
+			r.logf("%sを送った：id=%s", typ, label)
 			return
 		}
 		last = resp.Status
-		r.logf("結果を送れない（%d/%d 回目）：id=%s %s", i+1, restSendAttempts, out.ID, resp.Status)
+		r.logf("%sを送れない（%d/%d 回目）：id=%s %s", typ, i+1, restSendAttempts, label, resp.Status)
 	}
 	var written []string
-	root := r.s.shotsRoot()
-	for _, sh := range shots {
-		p := filepath.Join(root, filepath.FromSlash(sh.name))
+	if png != nil {
+		p := filepath.Join(r.s.shotsRoot(), takenAt.Format(shotFileNameLayout)+".png")
 		if err := os.MkdirAll(filepath.Dir(p), 0777); err == nil {
-			if err = ioutil.WriteFile(p, sh.data, 0666); err == nil {
+			if err = ioutil.WriteFile(p, png, 0666); err == nil {
 				written = append(written, p)
-				continue
 			}
 		}
-		r.logf("画像を書けない：id=%s %s", out.ID, p)
-	}
-	r.logf("結果を捨てた（送れなかった）：id=%s 理由=%s 書いた画像=%v", out.ID, last, written)
-}
-
-func writeResultParts(mw *multipart.Writer, out restResult, shots []memShot) error {
-	body, err := json.Marshal(out)
-	if err != nil {
-		return err
-	}
-	h := textproto.MIMEHeader{}
-	h.Set("Content-Disposition", `form-data; name="result"`)
-	h.Set("Content-Type", "application/json; charset=utf-8")
-	pw, err := mw.CreatePart(h)
-	if err != nil {
-		return err
-	}
-	if _, err := pw.Write(body); err != nil {
-		return err
-	}
-	for _, sh := range shots {
-		h := textproto.MIMEHeader{}
-		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="shot"; filename="%s"`, sh.name))
-		h.Set("Content-Type", "image/png")
-		pw, err := mw.CreatePart(h)
-		if err != nil {
-			return err
-		}
-		if _, err := pw.Write(sh.data); err != nil {
-			return err
+		if written == nil {
+			r.logf("画像を書けない：id=%s %s", label, p)
 		}
 	}
-	return mw.Close()
+	r.logf("%sを捨てた（送れなかった）：id=%s 理由=%s 書いた画像=%v", typ, label, last, written)
 }
