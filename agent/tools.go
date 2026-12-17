@@ -77,7 +77,7 @@ func fitsInt32(n jsonInt) bool { return n >= -1<<31 && n < 1<<31 }
 
 func toolInternal(msg string) toolOut { return toolFail(codeInternal, msg) }
 
-// jsonInt は引数の整数。100.0・1e2・文字列は受けない（rest/README.md の「引数に足すこと」）。
+// jsonInt は引数の整数。100.0・1e2・文字列は受けない（#97 の「仕様に足すこと（仮決め）」）。
 type jsonInt int64
 
 func (n *jsonInt) UnmarshalJSON(b []byte) error {
