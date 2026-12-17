@@ -1,5 +1,6 @@
 """Werkzeug の開発用サーバーで chunked の本文が読めることを、実際のソケットで確かめる。"""
 
+import base64
 import json
 import socket
 import threading
@@ -7,12 +8,12 @@ import threading
 from werkzeug.serving import make_server
 
 from botler_server.api import create_app
-from botler_server.models import ResultMessage
+from botler_server.models import AgentMessage
 from tests.conftest import TOKEN, wait_until
 
 
-def test_chunked_multipart(service, agent, terminals):
-    seen: list[ResultMessage] = []
+def test_chunked_json(service, agent, terminals):
+    seen: list[AgentMessage] = []
     real = service.receive_result
 
     def spy(msg, bearer):
@@ -24,31 +25,25 @@ def test_chunked_multipart(service, agent, terminals):
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
-        boundary = "BOUNDARY123"
-        result = json.dumps(
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 3000
+        payload = json.dumps(
             {
-                "id": "abc-01",
-                "tool": "click",
-                "is_error": False,
-                "text": "clicked",
-                "shots": ["a.png"],
+                "type": "result",
+                "sent_at": "2026-12-17T12:00:05.123+09:00",
+                "agent": {"version": "0.1.0"},
+                "body": {
+                    "id": "abc-01",
+                    "tool": "screenshot",
+                    "ok": True,
+                    "data": {"taken_at": "t", "png": base64.b64encode(png).decode()},
+                },
             }
-        )
-        body = (
-            (
-                f'--{boundary}\r\nContent-Disposition: form-data; name="result"\r\n'
-                f"Content-Type: application/json\r\n\r\n{result}\r\n"
-                f'--{boundary}\r\nContent-Disposition: form-data; name="shot"; filename="a.png"\r\n'
-                "Content-Type: image/png\r\n\r\n"
-            ).encode()
-            + b"\x89PNG\r\n\x1a\n"
-            + b"\x00" * 3000
-            + f"\r\n--{boundary}--\r\n".encode()
-        )
+        ).encode()
+        body = payload
         head = (
             "POST /results HTTP/1.1\r\nHost: 127.0.0.1\r\n"
             f"Authorization: Bearer {TOKEN}\r\n"
-            f"Content-Type: multipart/form-data; boundary={boundary}\r\n"
+            "Content-Type: application/json\r\n"
             "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
         ).encode()
         chunks = b""
@@ -63,8 +58,8 @@ def test_chunked_multipart(service, agent, terminals):
                 resp += data
         assert resp.startswith(b"HTTP/1.1 200")
         assert wait_until(lambda: len(seen) == 1)
-        assert seen[0].id == "abc-01" and seen[0].text == "clicked"
-        assert seen[0].shot is not None and seen[0].shot.startswith(b"\x89PNG")
+        res = seen[0].result
+        assert res is not None and res.id == "abc-01" and res.shot == png
     finally:
         server.shutdown()
         t.join(timeout=5)

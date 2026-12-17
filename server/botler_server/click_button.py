@@ -71,7 +71,7 @@ class ButtonClicker:
             if err is not None:
                 return err, ""
             assert res is not None
-            if res.is_error:
+            if not res.ok:
                 return res.text or "screenshot が失敗した", res.text
             if res.shot is None:
                 return "screenshot の結果に画像がない", res.text
@@ -129,7 +129,7 @@ class ButtonClicker:
         if err is not None:
             return err, text
         assert res is not None
-        if res.is_error:
+        if not res.ok:
             return res.text or "click が失敗した", text
         return None, text
 

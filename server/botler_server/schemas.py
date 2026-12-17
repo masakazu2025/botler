@@ -1,5 +1,6 @@
 """受けた JSON を dataclass に直し、型と必須の項目を確かめる。"""
 
+import base64
 import json
 from typing import Any
 
@@ -11,6 +12,7 @@ from .models import (
     MAX_TIMEOUT_MS,
     MAX_WAIT_MS,
     TOOL_CLICK_BUTTON,
+    AgentMessage,
     CreateRunRequest,
     CreateTerminalRequest,
     ResultMessage,
@@ -170,19 +172,64 @@ def parse_create_run(body: Any) -> CreateRunRequest:
     return CreateRunRequest(terminal_id, out)
 
 
-def parse_result(text: str | None, shot: bytes | None = None) -> ResultMessage:
-    if not text:
-        raise InvalidRequestError("result パートがない")
-    try:
-        d = json.loads(text)
-    except ValueError as e:
-        raise InvalidRequestError("result パートが JSON でない") from e
-    if not isinstance(d, dict) or not isinstance(d.get("id"), str):
-        raise InvalidRequestError("result の id は文字列で必須")
-    if not isinstance(d.get("is_error"), bool):
-        raise InvalidRequestError("result の is_error は真偽値で必須")
-    t = d.get("text", "")
-    if not isinstance(t, str):
-        raise InvalidRequestError("result の text は文字列")
-    tool = d.get("tool", "")
-    return ResultMessage(d["id"], tool if isinstance(tool, str) else "", d["is_error"], t, shot)
+def _str_field(d: dict[str, Any], key: str, where: str) -> str:
+    v = d.get(key)
+    if not isinstance(v, str):
+        raise InvalidRequestError(f"{where}{key} は文字列で必須")
+    return v
+
+
+def _data_text(data: dict[str, Any], png: bytes | None) -> str:
+    shown = data
+    if png is not None:
+        shown = {**data, "png": f"<png {len(png)} bytes>"}
+    return json.dumps(shown, ensure_ascii=False)
+
+
+def _parse_result_body(body: Any) -> ResultMessage:
+    if not isinstance(body, dict):
+        raise InvalidRequestError("body はオブジェクトで必須")
+    rid = _str_field(body, "id", "body.")
+    tool = _str_field(body, "tool", "body.")
+    ok = body.get("ok")
+    if not isinstance(ok, bool):
+        raise InvalidRequestError("body.ok は真偽値で必須")
+    if ok:
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise InvalidRequestError("ok が true のとき body.data はオブジェクトで必須")
+        png: bytes | None = None
+        if tool == "screenshot":
+            raw = data.get("png")
+            if not isinstance(raw, str):
+                raise InvalidRequestError("screenshot の data.png は文字列で必須")
+            try:
+                png = base64.b64decode(raw, validate=True)
+            except ValueError as e:
+                raise InvalidRequestError("screenshot の data.png が base64 でない") from e
+        return ResultMessage(rid, tool, True, data, shot=png, text=_data_text(data, png))
+    err = body.get("error")
+    if not isinstance(err, dict):
+        raise InvalidRequestError("ok が false のとき body.error はオブジェクトで必須")
+    code = _str_field(err, "code", "body.error.")
+    message = _str_field(err, "message", "body.error.")
+    edata = err.get("data")
+    if edata is not None and not isinstance(edata, dict):
+        raise InvalidRequestError("body.error.data はオブジェクト")
+    return ResultMessage(rid, tool, False, {}, code, message, edata, text=f"{code}: {message}")
+
+
+def parse_result(body: Any) -> AgentMessage:
+    if not isinstance(body, dict):
+        raise InvalidRequestError("本文は JSON のオブジェクトで送る")
+    mtype = body.get("type")
+    if mtype not in ("result", "started"):
+        raise InvalidRequestError("type は result か started")
+    sent_at = _str_field(body, "sent_at", "")
+    agent = body.get("agent")
+    if not isinstance(agent, dict):
+        raise InvalidRequestError("agent はオブジェクトで必須")
+    version = _str_field(agent, "version", "agent.")
+    if mtype == "started":
+        return AgentMessage(mtype, sent_at, version)
+    return AgentMessage(mtype, sent_at, version, _parse_result_body(body.get("body")))

@@ -98,10 +98,11 @@ def create_app(service: RunService, terminals: TerminalService) -> Flask:
         bearer = auth[len("Bearer ") :] if auth.startswith("Bearer ") else ""
         if not bearer or not service.authenticate_results(bearer):
             return _error(401, "unauthorized", "トークンが違う")
-        shots = request.files.getlist("shot")
-        shot = shots[0].read() if shots else None  # 最初の 1 枚だけ使う
-        msg = parse_result(request.form.get("result"), shot)
+        msg = parse_result(_json_body())
         known = service.receive_result(msg, bearer)
-        return jsonify({"id": msg.id, "state": "accepted" if known else "unknown"}), 200
+        state = "accepted" if known else "unknown"
+        if msg.result is None:
+            return jsonify({"state": state}), 200
+        return jsonify({"id": msg.result.id, "state": state}), 200
 
     return app
