@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
-var shotDirSetting = "shots"
-
 // rawShot は撮ったままの生のビットマップ（BGRA、上の行から）。
 type rawShot struct {
 	w, h int
@@ -39,7 +36,7 @@ func (s *server) shotsRoot() string {
 	if s.shotDir != "" {
 		return s.shotDir
 	}
-	return resolveShotDir(shotDirSetting)
+	return resolveShotDir(s.cfg.Screenshot.Dir)
 }
 
 // resolveShotDir は設定の保存先を絶対のパスにする。相対なら実行ファイルのフォルダーから。

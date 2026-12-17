@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"botler/agent/config"
 )
 
 // inputSender は入力を送る側。テストでは差し替える。
@@ -19,6 +21,7 @@ type inputSender interface {
 }
 
 type server struct {
+	cfg   config.Config // 起動のときに読んだ設定。動き出したあとは変えない
 	input inputSender
 
 	inputMu sync.Mutex // 画面の入力の鍵。usesScreenInput の tool は、これを取ってから動く

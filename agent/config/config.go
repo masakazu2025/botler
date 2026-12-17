@@ -1,4 +1,5 @@
-package main
+// Package config は Agent の設定（botler.json）を読み、確かめる。既定値はここ 1 か所。
+package config
 
 import (
 	"bytes"
@@ -6,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,19 +16,21 @@ import (
 )
 
 // 設定ファイル botler.json。実行ファイルと同じフォルダーに置く。
-// すべての項目は省略できる。省略したものは defaultConfig の値になり、ファイルがなければ全部その値になる。
+// すべての項目は省略できる。省略したものは Default の値になり、ファイルがなければ全部その値になる。
 // 悪い設定（壊れた JSON・知らないキー・型違い・範囲の外）のときは、起動をやめる。
 
-const configFileName = "botler.json"
+const fileName = "botler.json"
 
-type execConfig struct {
+const restMinTokenLen = 16
+
+type ExecCommand struct {
 	DefaultTimeoutSec     int `json:"default_timeout_sec"`
 	MaxTimeoutSec         int `json:"max_timeout_sec"`
 	DefaultMaxOutputBytes int `json:"default_max_output_bytes"`
 	MaxMaxOutputBytes     int `json:"max_max_output_bytes"`
 }
 
-type jobsConfig struct {
+type Jobs struct {
 	MaxRunning            int `json:"max_running"`
 	MaxFinished           int `json:"max_finished"`
 	DefaultTimeoutSec     int `json:"default_timeout_sec"`
@@ -34,30 +39,30 @@ type jobsConfig struct {
 	MaxMaxOutputBytes     int `json:"max_max_output_bytes"`
 }
 
-type screenshotConfig struct {
+type Screenshot struct {
 	Dir string `json:"dir"` // 相対なら実行ファイルのフォルダーから
 }
 
-type config struct {
-	ExecCommand execConfig       `json:"exec_command"`
-	Jobs        jobsConfig       `json:"jobs"`
-	Screenshot  screenshotConfig `json:"screenshot"`
-	Rest        *restConfig      `json:"rest,omitempty"` // nil なら受け口がないので、起動しない
+type Config struct {
+	ExecCommand ExecCommand `json:"exec_command"`
+	Jobs        Jobs        `json:"jobs"`
+	Screenshot  Screenshot  `json:"screenshot"`
+	Rest        *Rest       `json:"rest,omitempty"` // nil なら受け口がないので、起動しない
 }
 
-// defaultConfig は設定がないときの値（今までの値）。
-func defaultConfig() config {
-	return config{
-		ExecCommand: execConfig{30, 600, 65536, 1 << 30},
-		Jobs:        jobsConfig{3, 16, 600, 3600, 65536, 1 << 20},
-		Screenshot:  screenshotConfig{"shots"},
+// Default は設定がないときの値（今までの値）。
+func Default() Config {
+	return Config{
+		ExecCommand: ExecCommand{30, 600, 65536, 1 << 30},
+		Jobs:        Jobs{3, 16, 600, 3600, 65536, 1 << 20},
+		Screenshot:  Screenshot{"shots"},
 	}
 }
 
-// parseConfig は設定の JSON を読み、省略された項目を既定値で埋めて、範囲を確かめる。
+// Parse は設定の JSON を読み、省略された項目を既定値で埋めて、範囲を確かめる。
 // 悪いところは、キーと理由を 1 行ずつにしたエラーで返す。
-func parseConfig(data []byte) (config, error) {
-	c := defaultConfig()
+func Parse(data []byte) (Config, error) {
+	c := Default()
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // メモ帳の BOM
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var top map[string]json.RawMessage
@@ -95,14 +100,14 @@ func parseConfig(data []byte) (config, error) {
 	}
 	known["rest"] = true
 	if raw, ok := top["rest"]; ok {
-		rc := &restConfig{}
+		rc := &Rest{}
 		gd := json.NewDecoder(bytes.NewReader(raw))
 		gd.DisallowUnknownFields()
 		if err := gd.Decode(rc); err != nil {
 			probs = append(probs, describeGroupError("rest", err))
 		} else {
 			c.Rest = rc
-			probs = append(probs, rc.validate()...)
+			probs = append(probs, rc.Validate()...)
 		}
 	}
 	var unknown []string
@@ -118,7 +123,7 @@ func parseConfig(data []byte) (config, error) {
 	if len(probs) > 0 {
 		return c, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
-	if probs := c.validate(); len(probs) > 0 {
+	if probs := c.Validate(); len(probs) > 0 {
 		return c, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
 	return c, nil
@@ -158,7 +163,7 @@ func minInt(a, b int) int {
 }
 
 // validate は意味のない値を、キーごとに 1 行にして返す。
-func (c config) validate() []string {
+func (c Config) Validate() []string {
 	var probs []string
 	bad := func(key string, format string, a ...interface{}) {
 		probs = append(probs, key+"："+fmt.Sprintf(format, a...))
@@ -210,46 +215,94 @@ func (c config) validate() []string {
 	return probs
 }
 
-// applyConfig は設定を、コードの中の上限・既定値に入れる。起動のときに 1 回だけ呼ぶ（動き出したあとは変えない）。
-func applyConfig(c config) {
-	defaultTimeoutSec = c.ExecCommand.DefaultTimeoutSec
-	maxTimeoutSec = c.ExecCommand.MaxTimeoutSec
-	defaultMaxOutput = c.ExecCommand.DefaultMaxOutputBytes
-	maxMaxOutput = c.ExecCommand.MaxMaxOutputBytes
-	execCommandLimits = makeExecCommandLimits()
-
-	maxRunningJobs = c.Jobs.MaxRunning
-	maxFinishedJobs = c.Jobs.MaxFinished
-	jobDefaultTimeout = c.Jobs.DefaultTimeoutSec
-	jobMaxTimeout = c.Jobs.MaxTimeoutSec
-	jobDefaultMaxOut = c.Jobs.DefaultMaxOutputBytes
-	jobMaxMaxOut = c.Jobs.MaxMaxOutputBytes
-	jobLimits = makeJobLimits()
-
-	shotDirSetting = c.Screenshot.Dir
-}
-
-// loadConfig は path の設定を読む。ファイルがなければ既定値。
-func loadConfig(path string) (config, error) {
+// Load は path の設定を読む。ファイルがなければ既定値。
+func Load(path string) (Config, error) {
 	data, err := ioutil.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return defaultConfig(), nil
+			return Default(), nil
 		}
-		return defaultConfig(), fmt.Errorf("%s を読めない：%v", path, err)
+		return Default(), fmt.Errorf("%s を読めない：%v", path, err)
 	}
-	c, err := parseConfig(data)
+	c, err := Parse(data)
 	if err != nil {
 		return c, fmt.Errorf("%s が悪い：\n%v", path, err)
 	}
 	return c, nil
 }
 
-// configPath は実行ファイルと同じフォルダーの botler.json。
-func configPath() string {
+// Path は実行ファイルと同じフォルダーの botler.json。
+func Path() string {
 	exe, err := os.Executable()
 	if err != nil {
-		return configFileName
+		return fileName
 	}
-	return filepath.Join(filepath.Dir(exe), configFileName)
+	return filepath.Join(filepath.Dir(exe), fileName)
+}
+
+// Rest は REST の受け口の設定。"rest" の節がなければ nil（Agent は起動しない）。
+type Rest struct {
+	Listen    string   `json:"listen"`
+	Token     string   `json:"token"`
+	Allow     []string `json:"allow"`
+	ResultURL string   `json:"result_url"`
+}
+
+// Validate は欠けているものとおかしいものを、キーごとに 1 行にして返す。
+func (rc Rest) Validate() []string {
+	var probs []string
+	bad := func(key, format string, a ...interface{}) {
+		probs = append(probs, "rest."+key+"："+fmt.Sprintf(format, a...))
+	}
+	if rc.Listen == "" {
+		bad("listen", "ない（受けるアドレス。例 \"192.168.1.10:8750\"）")
+	} else if host, port, err := net.SplitHostPort(rc.Listen); err != nil || net.ParseIP(host) == nil || port == "" {
+		bad("listen", "%q は書けない（IP アドレスとポート。例 \"192.168.1.10:8750\"）", rc.Listen)
+	} else if n, err := net.LookupPort("tcp", port); err != nil || n < 1 {
+		bad("listen", "ポート %q が使えない", port)
+	}
+	if rc.Token == "" {
+		bad("token", "ない（%d 文字以上の長いランダムな文字列）", restMinTokenLen)
+	} else if len(rc.Token) < restMinTokenLen {
+		bad("token", "短すぎる（%d 文字以上）", restMinTokenLen)
+	} else if strings.ContainsAny(rc.Token, " \t\r\n") {
+		bad("token", "空白は含められない")
+	}
+	if len(rc.Allow) == 0 {
+		bad("allow", "ない、または空（受け付ける相手の IP か CIDR の配列）")
+	} else if _, err := ParseAllow(rc.Allow); err != nil {
+		bad("allow", "%v", err)
+	}
+	if rc.ResultURL == "" {
+		bad("result_url", "ない（結果の送り先。例 \"http://192.168.1.5:9000/results\"）")
+	} else if u, err := url.Parse(rc.ResultURL); err != nil || u.Scheme != "http" || u.Host == "" || u.Hostname() == "" {
+		bad("result_url", "%q は書けない（http:// で始まる URL。https は使えない）", rc.ResultURL)
+	}
+	return probs
+}
+
+// ParseAllow は IP か CIDR の一覧を、範囲の一覧にする。
+func ParseAllow(list []string) ([]*net.IPNet, error) {
+	var nets []*net.IPNet
+	for _, a := range list {
+		a = strings.TrimSpace(a)
+		if strings.Contains(a, "/") {
+			_, n, err := net.ParseCIDR(a)
+			if err != nil {
+				return nil, fmt.Errorf("%q は CIDR として読めない", a)
+			}
+			nets = append(nets, n)
+			continue
+		}
+		ip := net.ParseIP(a)
+		if ip == nil {
+			return nil, fmt.Errorf("%q は IP でも CIDR でもない", a)
+		}
+		bits := 128
+		if ip4 := ip.To4(); ip4 != nil {
+			ip, bits = ip4, 32
+		}
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	return nets, nil
 }

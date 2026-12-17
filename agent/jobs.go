@@ -7,16 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
 
-// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
-var (
-	maxRunningJobs    = 3  // 同時に動かせる job の数
-	maxFinishedJobs   = 16 // 終わった job を覚えておく数（新しいほうから）
-	jobDefaultTimeout = 600
-	jobMaxTimeout     = 3600
-	jobDefaultMaxOut  = 65536
-	jobMaxMaxOut      = 1 << 20
+	"botler/agent/config"
 )
 
 const (
@@ -31,17 +23,15 @@ const (
 )
 
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
-var jobLimits = makeJobLimits()
-
-func makeJobLimits() execLimits {
-	return execLimits{execCommandKindKey, jobDefaultTimeout, jobMaxTimeout, jobDefaultMaxOut, 1, jobMaxMaxOut, true}
+func jobLimits(c config.Jobs) execLimits {
+	return execLimits{execCommandKindKey, c.DefaultTimeoutSec, c.MaxTimeoutSec, c.DefaultMaxOutputBytes, 1, c.MaxMaxOutputBytes, true}
 }
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。
 var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, error){
 	execCommandKindKey: func(s *server, args json.RawMessage) (jobStarter, error) {
-		a, err := parseExecArgsWith(args, jobLimits)
+		a, err := parseExecArgsWith(args, jobLimits(s.cfg.Jobs))
 		if err != nil {
 			return nil, err
 		}
@@ -102,11 +92,11 @@ type jobManager struct {
 }
 
 // start は上限を確かめて起動し、job_id を返す。上限を超えるときは起動しない。
-func (m *jobManager) start(st jobStarter) (int, error) {
+func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, error) {
 	m.mu.Lock()
-	if m.running >= maxRunningJobs {
+	if m.running >= maxRunning {
 		m.mu.Unlock()
-		return 0, newCodedError(codeFailedPrecond, "起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunningJobs, m.running)
+		return 0, newCodedError(codeFailedPrecond, "起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunning, m.running)
 	}
 	m.running++
 	m.next++
@@ -133,12 +123,12 @@ func (m *jobManager) start(st jobStarter) (int, error) {
 	}
 	m.jobs[j.id] = j
 	m.mu.Unlock()
-	go m.watch(j, timeoutSec)
+	go m.watch(j, timeoutSec, maxFinished)
 	return j.id, nil
 }
 
 // watch は子の終わり（または時間切れ）を見張り、出力を読み終えてから state を決める。
-func (m *jobManager) watch(j *job, timeoutSec int) {
+func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
 	p := j.p
 	// timeoutSec が 0 なら時間切れの見張りを付けない（nil のチャンネルは選ばれない）
 	var timeout <-chan time.Time
@@ -184,7 +174,7 @@ func (m *jobManager) watch(j *job, timeoutSec int) {
 
 	m.mu.Lock()
 	m.finished = append(m.finished, j.id)
-	for len(m.finished) > maxFinishedJobs {
+	for len(m.finished) > maxFinished {
 		delete(m.jobs, m.finished[0])
 		m.finished = m.finished[1:]
 	}
@@ -228,7 +218,7 @@ func (s *server) startJob(args json.RawMessage) toolOut {
 	if err != nil {
 		return toolInvalid("起動していない。args がおかしい：" + err.Error())
 	}
-	id, err := s.jobs.start(st)
+	id, err := s.jobs.start(st, s.cfg.Jobs.MaxRunning, s.cfg.Jobs.MaxFinished)
 	if err != nil {
 		return toolFromErr("", err)
 	}
@@ -242,7 +232,7 @@ func (s *server) jobStatus(args json.RawMessage) toolOut {
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, maxFinishedJobs))
+		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, s.cfg.Jobs.MaxFinished))
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている

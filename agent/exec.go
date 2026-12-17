@@ -7,17 +7,11 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"botler/agent/config"
 )
 
 const minTimeoutSec = 1
-
-// 次の値は botler.json（config.go）で変えられる。起動のときに applyConfig が入れる（動き出したあとは変えない）。
-var (
-	defaultTimeoutSec = 30
-	maxTimeoutSec     = 600
-	defaultMaxOutput  = 65536   // max_output_bytes の初期値（stdout・stderr それぞれ）
-	maxMaxOutput      = 1 << 30 // max_output_bytes の上限
-)
 
 // execArgs は exec_command の検査済みの引数。
 type execArgs struct {
@@ -49,14 +43,9 @@ type execLimits struct {
 	zeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
 }
 
-var execCommandLimits = makeExecCommandLimits()
-
-func makeExecCommandLimits() execLimits {
-	return execLimits{"exec_command", defaultTimeoutSec, maxTimeoutSec, defaultMaxOutput, 0, maxMaxOutput, false}
-}
-
-func parseExecArgs(raw json.RawMessage) (execArgs, error) {
-	return parseExecArgsWith(raw, execCommandLimits)
+// execCommandLimits は exec_command の引数の範囲。値は設定（config）から来る。
+func execCommandLimits(c config.ExecCommand) execLimits {
+	return execLimits{"exec_command", c.DefaultTimeoutSec, c.MaxTimeoutSec, c.DefaultMaxOutputBytes, 0, c.MaxMaxOutputBytes, false}
 }
 
 func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {

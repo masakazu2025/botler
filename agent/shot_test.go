@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"testing"
+
+	"botler/agent/config"
 	"time"
 )
 
@@ -40,7 +42,7 @@ func shotServer(t *testing.T, f *fakeShooter) (*server, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &server{input: &fakeInput{}, shooter: f, shotDir: dir}, func() { os.RemoveAll(dir) }
+	return &server{cfg: config.Default(), input: &fakeInput{}, shooter: f, shotDir: dir}, func() { os.RemoveAll(dir) }
 }
 
 func TestScreenshotNoLock(t *testing.T) {
