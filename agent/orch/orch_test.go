@@ -1,4 +1,4 @@
-package main
+package orch
 
 import (
 	"encoding/json"
@@ -8,8 +8,17 @@ import (
 	"botler/agent/tools"
 )
 
+func knownTool(name string) bool {
+	for _, n := range ToolNames {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
 func TestToolList(t *testing.T) {
-	if n := len(toolNames); n != 8 {
+	if n := len(ToolNames); n != 8 {
 		t.Errorf("tool は 8 つ：%d 個", n)
 	}
 	for _, name := range []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"} {
@@ -20,19 +29,19 @@ func TestToolList(t *testing.T) {
 	if knownTool("nope") {
 		t.Error("知らない tool を知っていると言っている")
 	}
-	if r := (&server{cfg: config.Default(), input: &fakeInput{}}).callTool("nope", nil); r.OK {
+	if r := (New(config.Default(), Deps{Input: &fakeInput{}})).CallTool("nope", nil); r.OK {
 		t.Error("知らない tool は失敗のはず")
 	}
 }
 
 func TestToolsCall(t *testing.T) {
 	f := &fakeInput{}
-	s := &server{cfg: config.Default(), input: f}
+	s := New(config.Default(), Deps{Input: f})
 	r := []tools.Out{
-		s.callTool("click", json.RawMessage(`{"x":10,"y":20}`)),
-		s.callTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
-		s.callTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
-		s.callTool("click", json.RawMessage(`{"x":1}`)),
+		s.CallTool("click", json.RawMessage(`{"x":10,"y":20}`)),
+		s.CallTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
+		s.CallTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
+		s.CallTool("click", json.RawMessage(`{"x":1}`)),
 	}
 	if len(f.clicks) != 1 || f.clicks[0] != [2]int{10, 20} {
 		t.Errorf("clicks=%v", f.clicks)
@@ -48,17 +57,17 @@ func TestToolsCall(t *testing.T) {
 
 // 引数の不正は invalid_argument、click・press_key の data は {}。
 func TestToolCodes(t *testing.T) {
-	s := &server{cfg: config.Default(), input: &fakeInput{}}
+	s := New(config.Default(), Deps{Input: &fakeInput{}})
 	for name, args := range map[string]string{
 		"click": `{"x":1}`, "press_key": `{"key":"Tab"}`, "focus_window": `{}`,
 		"exec_command": `{}`, "start_job": `{}`, "job_status": `{}`, "stop_job": `{}`, "nope": `{}`,
 	} {
-		if r := s.callTool(name, json.RawMessage(args)); r.OK || r.Code != tools.CodeInvalidArgument || r.Message == "" {
+		if r := s.CallTool(name, json.RawMessage(args)); r.OK || r.Code != tools.CodeInvalidArgument || r.Message == "" {
 			t.Errorf("%s：%+v", name, r)
 		}
 	}
 	for name, args := range map[string]string{"click": `{"x":1,"y":2}`, "press_key": `{"key":"VK_TAB"}`} {
-		if r := s.callTool(name, json.RawMessage(args)); !r.OK || len(r.Data) != 0 || r.Data == nil {
+		if r := s.CallTool(name, json.RawMessage(args)); !r.OK || len(r.Data) != 0 || r.Data == nil {
 			t.Errorf("%s の data は {} のはず：%+v", name, r)
 		}
 	}

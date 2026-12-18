@@ -18,10 +18,11 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/orch"
 	"botler/agent/tools"
 )
 
-// REST の受け口。取り決めは rest/README.md。tool は callTool で動かす（画面の入力の排他ロック・並列のルールは server.go）。
+// REST の受け口。取り決めは rest/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
@@ -31,7 +32,7 @@ const (
 )
 
 type restServer struct {
-	s         *server
+	s         *orch.Orch
 	token     [sha256.Size]byte
 	allow     []*net.IPNet
 	resultURL string
@@ -46,7 +47,7 @@ type restServer struct {
 	wg      sync.WaitGroup // 実行・送信中のもの（テストが待つ）
 }
 
-func newRestServer(s *server, rc config.Rest) (*restServer, error) {
+func newRestServer(s *orch.Orch, rc config.Rest) (*restServer, error) {
 	if probs := rc.Validate(); len(probs) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
@@ -156,7 +157,7 @@ func restIDOK(id string) bool {
 }
 
 func knownTool(name string) bool {
-	for _, t := range toolNames {
+	for _, t := range orch.ToolNames {
 		if t == name {
 			return true
 		}
@@ -266,7 +267,7 @@ func toBody(o tools.Out, id, tool string) resultBody {
 
 func (r *restServer) run(id, tool string, args []byte) {
 	defer r.wg.Done()
-	out := r.s.callTool(tool, args)
+	out := r.s.CallTool(tool, args)
 	r.mu.Lock()
 	delete(r.running, id)
 	r.mu.Unlock()
@@ -323,7 +324,7 @@ func (r *restServer) deliver(label, typ string, body interface{}, png []byte, ta
 	}
 	var written []string
 	if png != nil {
-		p := filepath.Join(r.s.shotsRoot(), takenAt.Format(tools.ShotFileNameLayout)+".png")
+		p := filepath.Join(r.s.ShotsRoot(), takenAt.Format(tools.ShotFileNameLayout)+".png")
 		if err := os.MkdirAll(filepath.Dir(p), 0777); err == nil {
 			if err = ioutil.WriteFile(p, png, 0666); err == nil {
 				written = append(written, p)

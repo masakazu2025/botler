@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"botler/agent/tools"
-	"botler/agent/win"
 )
 
 type fakeInput struct {
@@ -56,15 +55,15 @@ func (f *fakeShooter) count() int {
 	return f.n
 }
 
-func (f *fakeShooter) Grab() (*win.Shot, error) {
+func (f *fakeShooter) Grab() (*tools.Shot, error) {
 	f.mu.Lock()
 	f.n++
 	f.mu.Unlock()
 	time.Sleep(f.delay)
-	return &win.Shot{W: 4, H: 3, Pix: make([]byte, 48)}, nil
+	return &tools.Shot{W: 4, H: 3, Pix: make([]byte, 48)}, nil
 }
 
-func (f *fakeShooter) Encode(raw *win.Shot, w io.Writer) error {
+func (f *fakeShooter) Encode(raw *tools.Shot, w io.Writer) error {
 	_, err := w.Write([]byte("png"))
 	return err
 }

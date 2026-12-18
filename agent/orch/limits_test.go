@@ -1,4 +1,4 @@
-package main
+package orch
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"botler/agent/tools"
 )
 
-// withConfig は設定の JSON を読む。設定は server に渡して使う（共有の変数は書き換えない）。
+// withConfig は設定の JSON を読む。設定は Orch に渡して使う（共有の変数は書き換えない）。
 func withConfig(t *testing.T, js string) config.Config {
 	t.Helper()
 	c, err := config.Parse([]byte(js))
@@ -55,14 +55,14 @@ func TestConfigJobLimitsTakeEffect(t *testing.T) {
 
 func TestConfigShotDir(t *testing.T) {
 	cfg := withConfig(t, `{"screenshot":{"dir":"pics"}}`)
-	s := &server{cfg: cfg}
+	s := New(cfg, Deps{})
 	exe, _ := os.Executable()
-	if got, want := s.shotsRoot(), filepath.Join(filepath.Dir(exe), "pics"); got != want {
+	if got, want := s.ShotsRoot(), filepath.Join(filepath.Dir(exe), "pics"); got != want {
 		t.Errorf("相対は exe のフォルダーから：%s", got)
 	}
 	abs := filepath.Join(os.TempDir(), "botler-abs")
 	s.cfg.Screenshot.Dir = abs
-	if got := s.shotsRoot(); got != abs {
+	if got := s.ShotsRoot(); got != abs {
 		t.Errorf("絶対はそのまま：%s", got)
 	}
 }

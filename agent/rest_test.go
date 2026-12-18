@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/orch"
+	"botler/agent/tools"
 )
 
 const testToken = "0123456789abcdefXYZ"
@@ -98,16 +100,23 @@ func (k *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type restEnv struct {
-	rs   *restServer
-	ts   *httptest.Server
-	sink *sink
-	sts  *httptest.Server
-	dir  string
-	logs []string
-	lmu  sync.Mutex
+	in      tools.Input
+	shooter *fakeShooter
+	rs      *restServer
+	ts      *httptest.Server
+	sink    *sink
+	sts     *httptest.Server
+	dir     string
+	logs    []string
+	lmu     sync.Mutex
 }
 
 func newRestEnv(t *testing.T, allow []string) *restEnv {
+	t.Helper()
+	return newRestEnvInput(t, allow, &fakeInput{})
+}
+
+func newRestEnvInput(t *testing.T, allow []string, in tools.Input) *restEnv {
 	t.Helper()
 	dir, err := ioutil.TempDir("", "restshots")
 	if err != nil {
@@ -115,7 +124,8 @@ func newRestEnv(t *testing.T, allow []string) *restEnv {
 	}
 	e := &restEnv{dir: dir, sink: newSink()}
 	e.sts = httptest.NewServer(e.sink)
-	s := &server{cfg: config.Default(), input: &fakeInput{}, shooter: &fakeShooter{}, shotDir: dir}
+	e.in, e.shooter = in, &fakeShooter{}
+	s := orch.New(config.Default(), orch.Deps{Input: in, Shooter: e.shooter, ShotDir: dir})
 	rs, err := newRestServer(s, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"})
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +231,7 @@ func TestRestRejectsIPAndToken(t *testing.T) {
 	}
 }
 
-func (e *restEnv) s() *fakeInput { return e.rs.s.input.(*fakeInput) }
+func (e *restEnv) s() *fakeInput { return e.in.(*fakeInput) }
 
 func TestRestNotFoundAndMethod(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
@@ -384,9 +394,8 @@ type slowInput struct{ fakeInput }
 func (*slowInput) Click(x, y int) error { time.Sleep(300 * time.Millisecond); return nil }
 
 func TestRestDuplicateRunningID(t *testing.T) {
-	e := newRestEnv(t, []string{"127.0.0.1"})
+	e := newRestEnvInput(t, []string{"127.0.0.1"}, &slowInput{})
 	defer e.close()
-	e.rs.s.input = &slowInput{}
 	c, _ := e.post(t, testToken, `{"id":"w","tool":"click","arguments":{"x":1,"y":1}}`)
 	if c != 202 {
 		t.Fatal(c)
@@ -488,7 +497,7 @@ func TestRestRetryThenSuccess(t *testing.T) {
 	if left := shotFiles(e.dir); len(left) != 0 {
 		t.Errorf("送れたのに保存した：%v", left)
 	}
-	if rs, err := newRestServer(&server{cfg: config.Default()}, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
+	if rs, err := newRestServer(orch.New(config.Default(), orch.Deps{}), config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
 		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || restSendAttempts != 3 {
 		t.Errorf("既定のリトライ：%v %v", rs, err)
 	}
@@ -591,7 +600,7 @@ func TestRestAuthorizationForms(t *testing.T) {
 		}
 		wantErrBody(t, h, b, "permission_denied")
 	}
-	if e.sink.hits != 0 || e2.sink.hits != 0 || e.rs.s.shooter.(*fakeShooter).count() != 0 {
+	if e.sink.hits != 0 || e2.sink.hits != 0 || e.shooter.count() != 0 {
 		t.Error("断ったのに実行・送信した")
 	}
 }

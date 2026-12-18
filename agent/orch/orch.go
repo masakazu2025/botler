@@ -1,4 +1,5 @@
-package main
+// Package orch は tool の一覧・画面の入力の排他ロック・job の管理を持つ。
+package orch
 
 import (
 	"encoding/json"
@@ -9,7 +10,8 @@ import (
 	"botler/agent/tools"
 )
 
-type server struct {
+// Orch は tool を振り分けて動かす。ゼロ値ではなく New で作る。
+type Orch struct {
 	cfg   config.Config // 起動のときに読んだ設定。動き出したあとは変えない
 	input tools.Input
 
@@ -18,6 +20,18 @@ type server struct {
 
 	shooter tools.Shooter // 画面を撮る側。nil なら本物。テストでは差し替える
 	shotDir string        // 保存先。空なら実行ファイルと同じフォルダーの shots。テストでは差し替える
+}
+
+// Deps は Orch が使う外の部品。Shooter と ShotDir は空でよい（本物と、実行ファイルと同じフォルダーの shots）。テストでは差し替える。
+type Deps struct {
+	Input   tools.Input
+	Shooter tools.Shooter
+	ShotDir string
+}
+
+// New は設定と部品から Orch を作る。
+func New(cfg config.Config, d Deps) *Orch {
+	return &Orch{cfg: cfg, input: d.Input, shooter: d.Shooter, shotDir: d.ShotDir}
 }
 
 // screenInputTools は、画面の入力を使う tool（排他ロックを取って 1 つずつ動く）。使うかどうかを決めるのはここ 1 か所。
@@ -30,11 +44,11 @@ var screenInputTools = map[string]bool{
 
 func usesScreenInput(tool string) bool { return screenInputTools[tool] }
 
-// toolNames は受け付ける tool の名前。REST はこの名前で受ける。
-var toolNames = []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"}
+// ToolNames は受け付ける tool の名前。REST はこの名前で受ける。
+var ToolNames = []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"}
 
-// shotsRoot は保存先のフォルダー。Agent の実行ファイルと同じフォルダーの shots。
-func (s *server) shotsRoot() string {
+// ShotsRoot は保存先のフォルダー。Agent の実行ファイルと同じフォルダーの shots。
+func (s *Orch) ShotsRoot() string {
 	if s.shotDir != "" {
 		return s.shotDir
 	}
@@ -47,8 +61,8 @@ func execCommandLimits(c config.ExecCommand) tools.ExecLimits {
 		DefMaxOut: c.DefaultMaxOutputBytes, MinMax: 0, MaxM: c.MaxMaxOutputBytes, ZeroTimeout: false}
 }
 
-// callTool は tool を 1 つ動かす。
-func (s *server) callTool(name string, args json.RawMessage) tools.Out {
+// CallTool は tool を 1 つ動かす。
+func (s *Orch) CallTool(name string, args json.RawMessage) tools.Out {
 	if usesScreenInput(name) {
 		s.inputMu.Lock()
 		defer s.inputMu.Unlock()
