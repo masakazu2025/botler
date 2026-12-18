@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"encoding/json"
@@ -7,27 +7,41 @@ import (
 	"strings"
 	"testing"
 
-	"botler/agent/config"
 	"botler/agent/win"
 )
 
+// testServer は tool 1 つを名前で呼ぶ（main の callTool の代わり）。排他ロックは知らない。
+type testServer struct{ input Input }
+
+func (s *testServer) callTool(name string, args json.RawMessage) Out {
+	switch name {
+	case "click":
+		return Click(s.input, args)
+	case "press_key":
+		return PressKey(s.input, args)
+	case "focus_window":
+		return FocusWindow(s.input, args)
+	}
+	return Invalid("知らない tool：" + name)
+}
+
 type fakeInput struct {
 	clicks [][2]int
-	keys   []keyCombo
-	focus  []focusQuery
+	keys   []KeyCombo
+	focus  []FocusQuery
 	err    error // 次の呼び出しで返すエラー
 }
 
-func (f *fakeInput) FocusWindow(q focusQuery) (focusResult, error) {
+func (f *fakeInput) FocusWindow(q FocusQuery) (FocusResult, error) {
 	f.focus = append(f.focus, q)
 	if f.err != nil {
-		return focusResult{}, f.err
+		return FocusResult{}, f.err
 	}
 	t := "T"
 	if q.Title != nil {
 		t = "T:" + *q.Title
 	}
-	return focusResult{Title: t, PID: 42, Process: "a.exe"}, nil
+	return FocusResult{Title: t, PID: 42, Process: "a.exe"}, nil
 }
 
 func (f *fakeInput) Click(x, y int) error {
@@ -37,68 +51,12 @@ func (f *fakeInput) Click(x, y int) error {
 	f.clicks = append(f.clicks, [2]int{x, y})
 	return nil
 }
-func (f *fakeInput) PressKey(k keyCombo) error {
+func (f *fakeInput) PressKey(k KeyCombo) error {
 	if f.err != nil {
 		return f.err
 	}
 	f.keys = append(f.keys, k)
 	return nil
-}
-
-func TestToolList(t *testing.T) {
-	if n := len(toolNames); n != 8 {
-		t.Errorf("tool は 8 つ：%d 個", n)
-	}
-	for _, name := range []string{"click", "press_key", "focus_window", "screenshot", "exec_command", "start_job", "job_status", "stop_job"} {
-		if !knownTool(name) {
-			t.Errorf("%s が tool の一覧にない", name)
-		}
-	}
-	if knownTool("nope") {
-		t.Error("知らない tool を知っていると言っている")
-	}
-	if r := (&server{cfg: config.Default(), input: &fakeInput{}}).callTool("nope", nil); r.ok {
-		t.Error("知らない tool は失敗のはず")
-	}
-}
-
-func TestToolsCall(t *testing.T) {
-	f := &fakeInput{}
-	s := &server{cfg: config.Default(), input: f}
-	r := []toolOut{
-		s.callTool("click", json.RawMessage(`{"x":10,"y":20}`)),
-		s.callTool("press_key", json.RawMessage(`{"key":"vk_control+VK_a"}`)),
-		s.callTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
-		s.callTool("click", json.RawMessage(`{"x":1}`)),
-	}
-	if len(f.clicks) != 1 || f.clicks[0] != [2]int{10, 20} {
-		t.Errorf("clicks=%v", f.clicks)
-	}
-	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != 0x11 {
-		t.Errorf("keys=%v", f.keys)
-	}
-	isErr := func(i int) bool { return !r[i].ok }
-	if isErr(0) || isErr(1) || !isErr(2) || !isErr(3) {
-		t.Errorf("成否が合わない：%v", r)
-	}
-}
-
-// 引数の不正は invalid_argument、click・press_key の data は {}。
-func TestToolCodes(t *testing.T) {
-	s := &server{cfg: config.Default(), input: &fakeInput{}}
-	for name, args := range map[string]string{
-		"click": `{"x":1}`, "press_key": `{"key":"Tab"}`, "focus_window": `{}`,
-		"exec_command": `{}`, "start_job": `{}`, "job_status": `{}`, "stop_job": `{}`, "nope": `{}`,
-	} {
-		if r := s.callTool(name, json.RawMessage(args)); r.ok || r.code != codeInvalidArgument || r.message == "" {
-			t.Errorf("%s：%+v", name, r)
-		}
-	}
-	for name, args := range map[string]string{"click": `{"x":1,"y":2}`, "press_key": `{"key":"VK_TAB"}`} {
-		if r := s.callTool(name, json.RawMessage(args)); !r.ok || len(r.data) != 0 || r.data == nil {
-			t.Errorf("%s の data は {} のはず：%+v", name, r)
-		}
-	}
 }
 
 func TestParseKey(t *testing.T) {
@@ -142,33 +100,33 @@ func ip(n int) *int       { return &n }
 
 func TestMatchWindows(t *testing.T) {
 	wins := []win.Window{{HWND: 1, Title: "メモ帳 - a.txt", PID: 10, Process: "notepad.exe"}, {HWND: 2, Title: "Notepad++ - b", PID: 11, Process: "npp.exe"}, {HWND: 3, Title: "Calc", PID: 12, Process: "calc.exe"}, {HWND: 4, Title: "NOTES", PID: 13, Process: "Notepad.EXE"}}
-	if m := matchWindows(wins, focusQuery{Title: sp("notepad")}); len(m) != 1 || m[0].HWND != 2 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("notepad")}); len(m) != 1 || m[0].HWND != 2 {
 		t.Errorf("notepad: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Title: sp("メモ")}); len(m) != 1 || m[0].HWND != 1 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("メモ")}); len(m) != 1 || m[0].HWND != 1 {
 		t.Errorf("メモ: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Title: sp("NOTE")}); len(m) != 2 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("NOTE")}); len(m) != 2 {
 		t.Errorf("NOTE: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Title: sp("zzz")}); len(m) != 0 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("zzz")}); len(m) != 0 {
 		t.Errorf("zzz: %v", m)
 	}
 	// process は大文字・小文字を区別しない完全一致
-	if m := matchWindows(wins, focusQuery{Process: sp("NOTEPAD.exe")}); len(m) != 2 {
+	if m := matchWindows(wins, FocusQuery{Process: sp("NOTEPAD.exe")}); len(m) != 2 {
 		t.Errorf("process: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Process: sp("notepad")}); len(m) != 0 {
+	if m := matchWindows(wins, FocusQuery{Process: sp("notepad")}); len(m) != 0 {
 		t.Errorf("process は完全一致: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{PID: ip(12)}); len(m) != 1 || m[0].HWND != 3 {
+	if m := matchWindows(wins, FocusQuery{PID: ip(12)}); len(m) != 1 || m[0].HWND != 3 {
 		t.Errorf("pid: %v", m)
 	}
 	// AND
-	if m := matchWindows(wins, focusQuery{Title: sp("note"), Process: sp("notepad.exe")}); len(m) != 1 || m[0].HWND != 4 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("note"), Process: sp("notepad.exe")}); len(m) != 1 || m[0].HWND != 4 {
 		t.Errorf("title+process: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Title: sp("note"), PID: ip(12)}); len(m) != 0 {
+	if m := matchWindows(wins, FocusQuery{Title: sp("note"), PID: ip(12)}); len(m) != 0 {
 		t.Errorf("title+pid: %v", m)
 	}
 }
@@ -176,29 +134,29 @@ func TestMatchWindows(t *testing.T) {
 func TestPickWindow(t *testing.T) {
 	wins := []win.Window{{HWND: 1, Title: "Notepad - a", PID: 10, Process: "notepad.exe"}, {HWND: 2, Title: "Notepad - b", PID: 11, Process: "notepad.exe"}, {HWND: 3, Title: "Calc", PID: 12, Process: "calc.exe"}}
 	code := func(err error) string {
-		if ce, ok := err.(*codedError); ok {
-			return ce.code
+		if ce, ok := err.(*CodedError); ok {
+			return ce.Code
 		}
 		return ""
 	}
-	if w, err := pickWindow(wins, focusQuery{Title: sp("calc")}); err != nil || w.HWND != 3 {
+	if w, err := pickWindow(wins, FocusQuery{Title: sp("calc")}); err != nil || w.HWND != 3 {
 		t.Errorf("calc: %v %v", w, err)
 	}
-	if _, err := pickWindow(wins, focusQuery{Title: sp("zzz")}); code(err) != codeNotFound {
+	if _, err := pickWindow(wins, FocusQuery{Title: sp("zzz")}); code(err) != CodeNotFound {
 		t.Errorf("zzz: %v", err)
 	}
-	_, err := pickWindow(wins, focusQuery{Title: sp("notepad")})
-	if code(err) != codeFailedPrecond || !strings.Contains(err.Error(), "Notepad - a") || !strings.Contains(err.Error(), "Notepad - b") {
+	_, err := pickWindow(wins, FocusQuery{Title: sp("notepad")})
+	if code(err) != CodeFailedPrecond || !strings.Contains(err.Error(), "Notepad - a") || !strings.Contains(err.Error(), "Notepad - b") {
 		t.Errorf("notepad: %v", err)
 	}
 	// 親とダイアログの両方が一致するとき、pid で絞れる
-	if w, err := pickWindow(wins, focusQuery{Title: sp("notepad"), PID: ip(11)}); err != nil || w.HWND != 2 {
+	if w, err := pickWindow(wins, FocusQuery{Title: sp("notepad"), PID: ip(11)}); err != nil || w.HWND != 2 {
 		t.Errorf("pid で絞る: %v %v", w, err)
 	}
-	for name, q := range map[string]focusQuery{
+	for name, q := range map[string]FocusQuery{
 		"空": {}, "空文字列": {Title: sp("")}, "空白": {Title: sp(" ")}, "process 空": {Process: sp("")},
 	} {
-		if _, err := pickWindow(wins, q); code(err) != codeInvalidArgument {
+		if _, err := pickWindow(wins, q); code(err) != CodeInvalidArgument {
 			t.Errorf("%s は invalid_argument のはず：%v", name, err)
 		}
 	}
@@ -206,16 +164,16 @@ func TestPickWindow(t *testing.T) {
 
 func TestFocusWindowTool(t *testing.T) {
 	f := &fakeInput{}
-	s := &server{cfg: config.Default(), input: f}
+	s := &testServer{input: f}
 	r1 := s.callTool("focus_window", json.RawMessage(`{"title":"メモ"}`))
 	if len(f.focus) != 1 || f.focus[0].Title == nil || *f.focus[0].Title != "メモ" {
 		t.Errorf("focus: %v", f.focus)
 	}
-	if !r1.ok || r1.data["title"] != "T:メモ" || r1.data["pid"] != 42 || r1.data["process"] != "a.exe" || len(r1.data) != 3 {
+	if !r1.OK || r1.Data["title"] != "T:メモ" || r1.Data["pid"] != 42 || r1.Data["process"] != "a.exe" || len(r1.Data) != 3 {
 		t.Errorf("1: %+v", r1)
 	}
 	r := s.callTool("focus_window", json.RawMessage(`{"pid":7,"process":"x.exe"}`))
-	if !r.ok || f.focus[1].PID == nil || *f.focus[1].PID != 7 || *f.focus[1].Process != "x.exe" {
+	if !r.OK || f.focus[1].PID == nil || *f.focus[1].PID != 7 || *f.focus[1].Process != "x.exe" {
 		t.Errorf("pid・process: %+v %v", r, f.focus)
 	}
 	n := len(f.focus)
@@ -224,7 +182,7 @@ func TestFocusWindowTool(t *testing.T) {
 		"pid が文字列": `{"pid":"1"}`, "pid が小数": `{"pid":1.0}`, "process が数": `{"process":1}`,
 		"process 空": `{"process":""}`, "未知のキー": `{"title":"a","x":1}`, "pid が負": `{"pid":-1}`,
 	} {
-		if r := s.callTool("focus_window", json.RawMessage(args)); r.ok || r.code != codeInvalidArgument || r.message == "" {
+		if r := s.callTool("focus_window", json.RawMessage(args)); r.OK || r.Code != CodeInvalidArgument || r.Message == "" {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
@@ -235,17 +193,17 @@ func TestFocusWindowTool(t *testing.T) {
 
 // 入力側が返す codedError のコードを、そのまま tool の失敗にする。持たないエラーは internal。
 func TestToolErrorCodes(t *testing.T) {
-	for _, c := range []string{codeNotFound, codeFailedPrecond, codeInvalidArgument} {
-		f := &fakeInput{err: newCodedError(c, "x")}
-		s := &server{cfg: config.Default(), input: f}
+	for _, c := range []string{CodeNotFound, CodeFailedPrecond, CodeInvalidArgument} {
+		f := &fakeInput{err: NewCodedError(c, "x")}
+		s := &testServer{input: f}
 		for name, args := range map[string]string{"focus_window": `{"title":"a"}`, "click": `{"x":1,"y":2}`, "press_key": `{"key":"VK_A"}`} {
-			if r := s.callTool(name, json.RawMessage(args)); r.ok || r.code != c {
+			if r := s.callTool(name, json.RawMessage(args)); r.OK || r.Code != c {
 				t.Errorf("%s %s: %+v", name, c, r)
 			}
 		}
 	}
-	s := &server{cfg: config.Default(), input: &fakeInput{err: errors.New("boom")}}
-	if r := s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)); r.code != codeInternal {
+	s := &testServer{input: &fakeInput{err: errors.New("boom")}}
+	if r := s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)); r.Code != CodeInternal {
 		t.Errorf("internal: %+v", r)
 	}
 }
@@ -271,7 +229,7 @@ type keyEv struct {
 }
 
 func TestSendCombo(t *testing.T) {
-	run := func(k keyCombo, failAt int) ([]keyEv, error) {
+	run := func(k KeyCombo, failAt int) ([]keyEv, error) {
 		var ev []keyEv
 		err := sendCombo(k, func(vk uint16, up bool) error {
 			ev = append(ev, keyEv{vk, up})
@@ -282,7 +240,7 @@ func TestSendCombo(t *testing.T) {
 		})
 		return ev, err
 	}
-	k := keyCombo{Mods: []uint16{0x11, 0x10}, Key: 0x41}
+	k := KeyCombo{Mods: []uint16{0x11, 0x10}, Key: 0x41}
 	want := []keyEv{{0x11, false}, {0x10, false}, {0x41, false}, {0x41, true}, {0x10, true}, {0x11, true}}
 	if ev, err := run(k, 0); err != nil || !reflect.DeepEqual(ev, want) {
 		t.Errorf("正常：%v %v", ev, err)
@@ -305,13 +263,13 @@ func TestSendCombo(t *testing.T) {
 }
 
 func TestToolDataShapes(t *testing.T) {
-	s := &server{cfg: config.Default(), input: &fakeInput{}}
+	s := &testServer{input: &fakeInput{}}
 	// 負の座標は受け付ける（範囲の判定は入力側）
-	if r := s.callTool("click", json.RawMessage(`{"x":-5,"y":-5}`)); !r.ok {
+	if r := s.callTool("click", json.RawMessage(`{"x":-5,"y":-5}`)); !r.OK {
 		t.Errorf("負の座標：%+v", r)
 	}
 	for _, args := range []string{`{"x":1.0,"y":2}`, `{"x":"1","y":2}`, `{"x":1e2,"y":2}`, `{"x":1,"y":2,"z":3}`, `{"x":99999999999,"y":2}`} {
-		if r := s.callTool("click", json.RawMessage(args)); r.ok || r.code != codeInvalidArgument {
+		if r := s.callTool("click", json.RawMessage(args)); r.OK || r.Code != CodeInvalidArgument {
 			t.Errorf("%s: %+v", args, r)
 		}
 	}

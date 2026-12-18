@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/tools"
 	"botler/agent/win"
 )
 
@@ -24,24 +25,25 @@ const (
 )
 
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
-func jobLimits(c config.Jobs) execLimits {
-	return execLimits{execCommandKindKey, c.DefaultTimeoutSec, c.MaxTimeoutSec, c.DefaultMaxOutputBytes, 1, c.MaxMaxOutputBytes, true}
+func jobLimits(c config.Jobs) tools.ExecLimits {
+	return tools.ExecLimits{Tool: execCommandKindKey, DefTimeout: c.DefaultTimeoutSec, MaxTimeout: c.MaxTimeoutSec,
+		DefMaxOut: c.DefaultMaxOutputBytes, MinMax: 1, MaxM: c.MaxMaxOutputBytes, ZeroTimeout: true}
 }
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。
 var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, error){
 	execCommandKindKey: func(s *server, args json.RawMessage) (jobStarter, error) {
-		a, err := parseExecArgsWith(args, jobLimits(s.cfg.Jobs))
+		a, err := tools.ParseExecArgs(args, jobLimits(s.cfg.Jobs))
 		if err != nil {
 			return nil, err
 		}
 		return func(id int) (jobProc, int, error) {
-			p, err := win.Spawn(a.shell, a.command, a.maxOutput, true)
+			p, err := win.Spawn(a.Shell, a.Command, a.MaxOutput, true)
 			if err != nil {
 				return nil, 0, err
 			}
-			return &execProc{p}, a.timeoutSec, nil
+			return &execProc{p}, a.TimeoutSec, nil
 		}, nil
 	},
 }
@@ -99,7 +101,7 @@ func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, err
 	m.mu.Lock()
 	if m.running >= maxRunning {
 		m.mu.Unlock()
-		return 0, newCodedError(codeFailedPrecond, "起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunning, m.running)
+		return 0, tools.NewCodedError(tools.CodeFailedPrecond, "起動していない。同時に動かせる job は %d 個まで（今 %d 個動いている）。終わるのを待つか stop_job で止める", maxRunning, m.running)
 	}
 	m.running++
 	m.next++
@@ -150,7 +152,7 @@ func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
 		p.kill()
 		select {
 		case werr = <-p.waitCh():
-		case <-time.After(afterKillWait):
+		case <-time.After(tools.AfterKillWait):
 		}
 	}
 	// 本体が終わったので、すぐ上限の数から外す。出力の読み残しはこのあと裏で読み終える
@@ -193,49 +195,49 @@ func (m *jobManager) get(id int) *job {
 
 func parseJobID(args json.RawMessage, tool string) (int, error) {
 	var a struct {
-		JobID *jsonInt `json:"job_id"`
+		JobID *tools.JSONInt `json:"job_id"`
 	}
-	if err := decodeArgs(args, &a); err != nil || a.JobID == nil || !fitsInt32(*a.JobID) {
+	if err := tools.DecodeArgs(args, &a); err != nil || a.JobID == nil || !tools.FitsInt32(*a.JobID) {
 		return 0, fmt.Errorf("%s には整数の job_id が要る", tool)
 	}
 	return int(*a.JobID), nil
 }
 
-func (s *server) startJob(args json.RawMessage) toolOut {
+func (s *server) startJob(args json.RawMessage) tools.Out {
 	var a struct {
 		Kind *string         `json:"kind"`
 		Args json.RawMessage `json:"args"`
 	}
-	if err := decodeArgs(args, &a); err != nil || a.Kind == nil {
-		return toolInvalid("start_job には文字列の kind と、オブジェクトの args が要る")
+	if err := tools.DecodeArgs(args, &a); err != nil || a.Kind == nil {
+		return tools.Invalid("start_job には文字列の kind と、オブジェクトの args が要る")
 	}
 	parse, ok := jobKinds[*a.Kind]
 	if !ok {
-		return toolInvalid(fmt.Sprintf("起動していない。kind %q は並列では動かせない（画面の入力を使うものと知らないものは断る）。許可している kind：%s", *a.Kind, jobKindNames()))
+		return tools.Invalid(fmt.Sprintf("起動していない。kind %q は並列では動かせない（画面の入力を使うものと知らないものは断る）。許可している kind：%s", *a.Kind, jobKindNames()))
 	}
 	var obj map[string]json.RawMessage
 	if len(a.Args) == 0 || json.Unmarshal(a.Args, &obj) != nil || obj == nil {
-		return toolInvalid("起動していない。args はオブジェクトで書く")
+		return tools.Invalid("起動していない。args はオブジェクトで書く")
 	}
 	st, err := parse(s, a.Args)
 	if err != nil {
-		return toolInvalid("起動していない。args がおかしい：" + err.Error())
+		return tools.Invalid("起動していない。args がおかしい：" + err.Error())
 	}
 	id, err := s.jobs.start(st, s.cfg.Jobs.MaxRunning, s.cfg.Jobs.MaxFinished)
 	if err != nil {
-		return toolFromErr("", err)
+		return tools.FromErr("", err)
 	}
-	return toolOK(map[string]interface{}{"job_id": id})
+	return tools.OK(map[string]interface{}{"job_id": id})
 }
 
-func (s *server) jobStatus(args json.RawMessage) toolOut {
+func (s *server) jobStatus(args json.RawMessage) tools.Out {
 	id, err := parseJobID(args, jobStatusToolName)
 	if err != nil {
-		return toolInvalid(err.Error())
+		return tools.Invalid(err.Error())
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, s.cfg.Jobs.MaxFinished))
+		return tools.Fail(tools.CodeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた。終わった job は新しいほうから %d 個だけ覚える）", id, s.cfg.Jobs.MaxFinished))
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
@@ -251,29 +253,29 @@ func (s *server) jobStatus(args json.RawMessage) toolOut {
 	if hasExit {
 		exit = code
 	}
-	return toolOK(map[string]interface{}{
+	return tools.OK(map[string]interface{}{
 		"job_id":               id,
 		"kind":                 execCommandKindKey,
 		"state":                state,
 		"exit_code":            exit,
-		"stdout":               decodeCapLive(stdout, live, win.OEMToUTF8),
-		"stderr":               decodeCapLive(stderr, live, win.OEMToUTF8),
+		"stdout":               tools.DecodeCapLive(stdout, live, win.OEMToUTF8),
+		"stderr":               tools.DecodeCapLive(stderr, live, win.OEMToUTF8),
 		"stdout_omitted_bytes": stdout.Omitted,
 		"stderr_omitted_bytes": stderr.Omitted,
 	})
 }
 
-func (s *server) stopJob(args json.RawMessage) toolOut {
+func (s *server) stopJob(args json.RawMessage) tools.Out {
 	id, err := parseJobID(args, stopJobToolName)
 	if err != nil {
-		return toolInvalid(err.Error())
+		return tools.Invalid(err.Error())
 	}
 	j := s.jobs.get(id)
 	if j == nil {
-		return toolFail(codeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id))
+		return tools.Fail(tools.CodeNotFound, fmt.Sprintf("job_id %d は知らない（まだ起動していないか、古くて消えた）", id))
 	}
-	data := func(state string) toolOut {
-		return toolOK(map[string]interface{}{"job_id": id, "state": state})
+	data := func(state string) tools.Out {
+		return tools.OK(map[string]interface{}{"job_id": id, "state": state})
 	}
 	j.mu.Lock()
 	if j.state != jobStateRunning {

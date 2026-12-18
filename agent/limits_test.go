@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"botler/agent/config"
+	"botler/agent/tools"
 )
 
 // withConfig は設定の JSON を読む。設定は server に渡して使う（共有の変数は書き換えない）。
@@ -22,15 +23,15 @@ func withConfig(t *testing.T, js string) config.Config {
 // 設定の値が、tool の引数の範囲・job の数・保存先に届く（設定を読むところは config のテスト）。
 func TestConfigExecLimitsTakeEffect(t *testing.T) {
 	cfg := withConfig(t, `{"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":1000,"max_max_output_bytes":2000}}`)
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"x"}`), execCommandLimits(cfg.ExecCommand))
-	if err != nil || a.timeoutSec != 5 || a.maxOutput != 1000 {
+	a, err := tools.ParseExecArgs(json.RawMessage(`{"command":"x"}`), execCommandLimits(cfg.ExecCommand))
+	if err != nil || a.TimeoutSec != 5 || a.MaxOutput != 1000 {
 		t.Errorf("既定値が変わる：%+v %v", a, err)
 	}
 	for in, ok := range map[string]bool{
 		`{"command":"x","timeout_sec":50}`: true, `{"command":"x","timeout_sec":51}`: false,
 		`{"command":"x","max_output_bytes":2000}`: true, `{"command":"x","max_output_bytes":2001}`: false,
 	} {
-		if _, err := parseExecArgsWith(json.RawMessage(in), execCommandLimits(cfg.ExecCommand)); (err == nil) != ok {
+		if _, err := tools.ParseExecArgs(json.RawMessage(in), execCommandLimits(cfg.ExecCommand)); (err == nil) != ok {
 			t.Errorf("%s：%v", in, err)
 		}
 	}
@@ -38,15 +39,15 @@ func TestConfigExecLimitsTakeEffect(t *testing.T) {
 
 func TestConfigJobLimitsTakeEffect(t *testing.T) {
 	cfg := withConfig(t, `{"jobs":{"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80}}`)
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"x"}`), jobLimits(cfg.Jobs))
-	if err != nil || a.timeoutSec != 7 || a.maxOutput != 8 {
+	a, err := tools.ParseExecArgs(json.RawMessage(`{"command":"x"}`), jobLimits(cfg.Jobs))
+	if err != nil || a.TimeoutSec != 7 || a.MaxOutput != 8 {
 		t.Errorf("job の既定値：%+v %v", a, err)
 	}
 	for in, ok := range map[string]bool{
 		`{"command":"x","timeout_sec":70}`: true, `{"command":"x","timeout_sec":71}`: false,
 		`{"command":"x","max_output_bytes":80}`: true, `{"command":"x","max_output_bytes":81}`: false,
 	} {
-		if _, err := parseExecArgsWith(json.RawMessage(in), jobLimits(cfg.Jobs)); (err == nil) != ok {
+		if _, err := tools.ParseExecArgs(json.RawMessage(in), jobLimits(cfg.Jobs)); (err == nil) != ok {
 			t.Errorf("%s：%v", in, err)
 		}
 	}

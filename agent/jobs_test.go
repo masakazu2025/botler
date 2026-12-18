@@ -8,20 +8,21 @@ import (
 	"testing"
 
 	"botler/agent/config"
+	"botler/agent/tools"
 	"time"
 )
 
 // toolText は結果を、確かめやすい行の形にする（key: value の行と、--- stdout --- などの区切り）。
 // 失敗のときは code と message を入れ、errData があればそれも同じ形で続ける。
-func toolText(r toolOut) string {
+func toolText(r tools.Out) string {
 	var sb strings.Builder
-	d := r.data
-	if !r.ok {
-		fmt.Fprintf(&sb, "code: %s\nmessage: %s\n", r.code, r.message)
-		if r.code == codeDeadlineExceeded {
+	d := r.Data
+	if !r.OK {
+		fmt.Fprintf(&sb, "code: %s\nmessage: %s\n", r.Code, r.Message)
+		if r.Code == tools.CodeDeadlineExceeded {
 			sb.WriteString("timed_out: true\n")
 		}
-		d = r.errData
+		d = r.ErrData
 	}
 	for _, k := range []string{"job_id", "state", "exit_code"} {
 		if v, ok := d[k]; ok && v != nil {
@@ -47,7 +48,7 @@ func startJobArgs(command string, extra string) json.RawMessage {
 func mustStart(t *testing.T, s *server, command, extra string) int {
 	t.Helper()
 	r := s.callTool("start_job", startJobArgs(command, extra))
-	if !r.ok {
+	if !r.OK {
 		t.Fatalf("start_job に失敗：%s", toolText(r))
 	}
 	var id int
@@ -60,7 +61,7 @@ func mustStart(t *testing.T, s *server, command, extra string) int {
 func status(t *testing.T, s *server, id int) string {
 	t.Helper()
 	r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if !r.ok {
+	if !r.OK {
 		t.Fatalf("job_status に失敗：%s", toolText(r))
 	}
 	return toolText(r)
@@ -103,7 +104,7 @@ func TestStartJobRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := s.callTool("start_job", json.RawMessage(c))
-		if r.ok {
+		if r.OK {
 			t.Errorf("断るはず：%s", c)
 		}
 	}
@@ -122,11 +123,11 @@ func TestJobLimit(t *testing.T) {
 		ids = append(ids, mustStart(t, s, "ping -n 30 127.0.0.1", ""))
 	}
 	r := s.callTool("start_job", startJobArgs("echo 4", ""))
-	if r.ok || !strings.Contains(toolText(r), "3 個") {
+	if r.OK || !strings.Contains(toolText(r), "3 個") {
 		t.Errorf("4 つ目は上限の数つきで断るはず：%v", r)
 	}
-	if r.code != codeFailedPrecond {
-		t.Errorf("上限は failed_precondition のはず：%s", r.code)
+	if r.Code != tools.CodeFailedPrecond {
+		t.Errorf("上限は failed_precondition のはず：%s", r.Code)
 	}
 	stopAll(s, ids...)
 	// 止めて空きができたら起動できる
@@ -159,10 +160,10 @@ func TestJobStatusRunningToExited(t *testing.T) {
 func TestJobStatusUnknown(t *testing.T) {
 	s := &server{cfg: config.Default(), input: &fakeInput{}}
 	for _, tool := range []string{"job_status", "stop_job"} {
-		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.ok || r.code != codeNotFound {
+		if r := s.callTool(tool, json.RawMessage(`{"job_id":99}`)); r.OK || r.Code != tools.CodeNotFound {
 			t.Errorf("%s：知らない番号は not_found のはず：%+v", tool, r)
 		}
-		if r := s.callTool(tool, json.RawMessage(`{}`)); r.ok {
+		if r := s.callTool(tool, json.RawMessage(`{}`)); r.OK {
 			t.Errorf("%s：job_id なしは 失敗のはず", tool)
 		}
 	}
@@ -200,7 +201,7 @@ func TestStopJobKillsTree(t *testing.T) {
 		t.Fatalf("孫が見えない：%s", count())
 	}
 	r := s.callTool("stop_job", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if !r.ok || !strings.Contains(toolText(r), "stopped") {
+	if !r.OK || !strings.Contains(toolText(r), "stopped") {
 		t.Fatalf("stop_job：%v", r)
 	}
 	st := status(t, s, id)
@@ -212,7 +213,7 @@ func TestStopJobKillsTree(t *testing.T) {
 	}
 	// すでに終わっている job への stop は 失敗にしない
 	r = s.callTool("stop_job", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, id)))
-	if !r.ok {
+	if !r.OK {
 		t.Errorf("終わった job の stop は 失敗にしない：%v", r)
 	}
 }
@@ -263,7 +264,7 @@ func TestFinishedJobsKept(t *testing.T) {
 			t.Errorf("job %d：覚えている=%v、期待 %v", id, known, want)
 		}
 	}
-	if r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, ids[0]))); r.ok {
+	if r := s.callTool("job_status", json.RawMessage(fmt.Sprintf(`{"job_id":%d}`, ids[0]))); r.OK {
 		t.Error("消えた番号は知らない番号として 失敗のはず")
 	}
 }
@@ -299,7 +300,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 	first := <-f.enter
 	select {
 	case second := <-f.enter:
-		t.Fatalf("%s の入力中に %s が入った（鍵が効いていない）", first, second)
+		t.Fatalf("%s の入力中に %s が入った（排他ロックが効いていない）", first, second)
 	case <-time.After(300 * time.Millisecond):
 	}
 	// そのあいだ、画面の入力を使わない tool は待たされない
@@ -316,7 +317,7 @@ func TestScreenInputToolsAreSerialized(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("画面の入力を待たされた")
 	}
-	if r := s.callTool("job_status", json.RawMessage(`{"job_id":1}`)); r.ok {
+	if r := s.callTool("job_status", json.RawMessage(`{"job_id":1}`)); r.OK {
 		t.Error("job_status は待たずに（知らない番号として）返るはず")
 	}
 	close(f.release)
@@ -349,46 +350,46 @@ func (g *gateInput) hold(name string) {
 	g.mu.Unlock()
 }
 
-func (g *gateInput) Click(x, y int) error      { g.hold("click"); return nil }
-func (g *gateInput) PressKey(k keyCombo) error { g.hold("press_key"); return nil }
-func (g *gateInput) FocusWindow(q focusQuery) (focusResult, error) {
+func (g *gateInput) Click(x, y int) error            { g.hold("click"); return nil }
+func (g *gateInput) PressKey(k tools.KeyCombo) error { g.hold("press_key"); return nil }
+func (g *gateInput) FocusWindow(q tools.FocusQuery) (tools.FocusResult, error) {
 	g.hold("focus_window")
-	return focusResult{}, nil
+	return tools.FocusResult{}, nil
 }
 
-// 画面の入力で止まっている間も、鍵を取らない tool は待たずに動く（callTool は並列に呼べる）。
+// 画面の入力で止まっている間も、排他ロックを取らない tool は待たずに動く（callTool は並列に呼べる）。
 func TestToolsParallel(t *testing.T) {
 	f := &gateInput{enter: make(chan string, 16), release: make(chan struct{})}
 	s := &server{cfg: config.Default(), input: f}
-	done := make(chan toolOut, 1)
+	done := make(chan tools.Out, 1)
 	go func() { done <- s.callTool("click", json.RawMessage(`{"x":1,"y":2}`)) }()
 	<-f.enter
 	r := s.callTool("exec_command", json.RawMessage(`{"command":"echo par"}`))
-	if !r.ok || !strings.Contains(toolText(r), "par") {
-		t.Fatalf("鍵を待たずに返るはず：%v", r)
+	if !r.OK || !strings.Contains(toolText(r), "par") {
+		t.Fatalf("排他ロックを待たずに返るはず：%v", r)
 	}
 	select {
 	case <-done:
-		t.Fatal("click は鍵の先で止まっているはず")
+		t.Fatal("click は排他ロックの先で止まっているはず")
 	default:
 	}
 	close(f.release)
-	if r := <-done; !r.ok {
+	if r := <-done; !r.OK {
 		t.Fatalf("%v", r)
 	}
 }
 
 func TestJobTimeoutZeroMeansNone(t *testing.T) {
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"echo","timeout_sec":0}`), jobLimits(config.Default().Jobs))
-	if err != nil || a.timeoutSec != 0 {
+	a, err := tools.ParseExecArgs(json.RawMessage(`{"command":"echo","timeout_sec":0}`), jobLimits(config.Default().Jobs))
+	if err != nil || a.TimeoutSec != 0 {
 		t.Fatalf("0 は時間切れなしとして受ける：%v %+v", err, a)
 	}
-	a, err = parseExecArgsWith(json.RawMessage(`{"command":"echo"}`), jobLimits(config.Default().Jobs))
-	if err != nil || a.timeoutSec != 600 {
+	a, err = tools.ParseExecArgs(json.RawMessage(`{"command":"echo"}`), jobLimits(config.Default().Jobs))
+	if err != nil || a.TimeoutSec != 600 {
 		t.Fatalf("初期値は 600：%v %+v", err, a)
 	}
 	// exec_command（待つほう）の 0 は今までどおり断る
-	if _, err := parseExecArgsWith(json.RawMessage(`{"command":"echo","timeout_sec":0}`), execCommandLimits(config.Default().ExecCommand)); err == nil {
+	if _, err := tools.ParseExecArgs(json.RawMessage(`{"command":"echo","timeout_sec":0}`), execCommandLimits(config.Default().ExecCommand)); err == nil {
 		t.Error("exec_command の timeout_sec 0 は断るはず")
 	}
 	// 0 の job は、時間切れで止められることなく動き続け、stop_job で止まる
@@ -414,7 +415,7 @@ func TestJobLimitFreedWhenBodyExits(t *testing.T) {
 	ok := false
 	for i := 0; i < 40 && !ok; i++ {
 		r := s.callTool("start_job", startJobArgs("echo fourth", ""))
-		if r.ok {
+		if r.OK {
 			ok = true
 			fmt.Sscanf(toolText(r), "job_id: %d", &id4)
 			break

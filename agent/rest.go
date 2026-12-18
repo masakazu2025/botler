@@ -18,9 +18,10 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/tools"
 )
 
-// REST の受け口。取り決めは rest/README.md。tool は callTool で動かす（画面の入力の鍵・並列のルールは tools.go）。
+// REST の受け口。取り決めは rest/README.md。tool は callTool で動かす（画面の入力の排他ロック・並列のルールは server.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
@@ -242,22 +243,22 @@ type resultError struct {
 }
 
 // toBody は tool の結果を送る body にする。screenshot の PNG はここで base64 にする。
-func (o toolOut) toBody(id, tool string) resultBody {
-	b := resultBody{ID: id, Tool: tool, OK: o.ok}
-	if !o.ok {
-		e := &resultError{Code: o.code, Message: o.message}
-		if o.errData != nil {
-			e.Data = o.errData
+func toBody(o tools.Out, id, tool string) resultBody {
+	b := resultBody{ID: id, Tool: tool, OK: o.OK}
+	if !o.OK {
+		e := &resultError{Code: o.Code, Message: o.Message}
+		if o.ErrData != nil {
+			e.Data = o.ErrData
 		}
 		b.Error = e
 		return b
 	}
-	data := make(map[string]interface{}, len(o.data)+1)
-	for k, v := range o.data {
+	data := make(map[string]interface{}, len(o.Data)+1)
+	for k, v := range o.Data {
 		data[k] = v
 	}
-	if o.png != nil {
-		data["png"] = base64.StdEncoding.EncodeToString(o.png)
+	if o.PNG != nil {
+		data["png"] = base64.StdEncoding.EncodeToString(o.PNG)
 	}
 	b.Data = data
 	return b
@@ -269,9 +270,9 @@ func (r *restServer) run(id, tool string, args []byte) {
 	r.mu.Lock()
 	delete(r.running, id)
 	r.mu.Unlock()
-	body := out.toBody(id, tool)
-	out.data = nil // base64 を作ったあとは、生の PNG だけ持てばよい
-	r.deliver(id, "result", body, out.png, out.takenAt)
+	body := toBody(out, id, tool)
+	out.Data = nil // base64 を作ったあとは、生の PNG だけ持てばよい
+	r.deliver(id, "result", body, out.PNG, out.TakenAt)
 }
 
 // notifyStarted は起動通知（type: started）を裏で 1 回送る。命令の受け付けは待たせない。
@@ -292,7 +293,7 @@ func (r *restServer) deliver(label, typ string, body interface{}, png []byte, ta
 		if i > 0 {
 			time.Sleep(r.retryWait[i-1])
 		}
-		env := envelope{Type: typ, SentAt: r.now().Format(timeLayoutMs), Agent: agentInfo{Version: version}, Body: body}
+		env := envelope{Type: typ, SentAt: r.now().Format(tools.TimeLayoutMs), Agent: agentInfo{Version: version}, Body: body}
 		buf, err := json.Marshal(env)
 		if err != nil {
 			last = err.Error()
@@ -322,7 +323,7 @@ func (r *restServer) deliver(label, typ string, body interface{}, png []byte, ta
 	}
 	var written []string
 	if png != nil {
-		p := filepath.Join(r.s.shotsRoot(), takenAt.Format(shotFileNameLayout)+".png")
+		p := filepath.Join(r.s.shotsRoot(), takenAt.Format(tools.ShotFileNameLayout)+".png")
 		if err := os.MkdirAll(filepath.Dir(p), 0777); err == nil {
 			if err = ioutil.WriteFile(p, png, 0666); err == nil {
 				written = append(written, p)

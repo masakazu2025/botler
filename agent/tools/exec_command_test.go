@@ -1,21 +1,51 @@
-package main
+package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
 
-	"botler/agent/config"
 	"botler/agent/win"
 	"time"
 )
 
+// defaultExecLimits は exec_command の既定の範囲（設定の既定値と同じ。tools は設定を読まない）。
+var defaultExecLimits = ExecLimits{Tool: "exec_command", DefTimeout: 30, MaxTimeout: 600, DefMaxOut: 65536, MinMax: 0, MaxM: 1 << 30}
+
+// toolText は結果を、確かめやすい行の形にする（key: value の行と、--- stdout --- などの区切り）。
+// 失敗のときは code と message を入れ、ErrData があればそれも同じ形で続ける。
+func toolText(r Out) string {
+	var sb strings.Builder
+	d := r.Data
+	if !r.OK {
+		fmt.Fprintf(&sb, "code: %s\nmessage: %s\n", r.Code, r.Message)
+		if r.Code == CodeDeadlineExceeded {
+			sb.WriteString("timed_out: true\n")
+		}
+		d = r.ErrData
+	}
+	for _, k := range []string{"job_id", "state", "exit_code"} {
+		if v, ok := d[k]; ok && v != nil {
+			fmt.Fprintf(&sb, "%s: %v\n", k, v)
+		}
+	}
+	for _, k := range []string{"stdout", "stderr"} {
+		if n, _ := d[k+"_omitted_bytes"].(int64); n > 0 {
+			fmt.Fprintf(&sb, "%s_truncated: true\n", k)
+		}
+	}
+	if _, ok := d["stdout"]; ok {
+		fmt.Fprintf(&sb, "--- stdout ---\n%v\n--- stderr ---\n%v\n", d["stdout"], d["stderr"])
+	}
+	return sb.String()
+}
+
 func execTool(t *testing.T, args string) (string, bool) {
 	t.Helper()
-	s := &server{cfg: config.Default(), input: &fakeInput{}}
-	r := s.callTool("exec_command", json.RawMessage(args))
-	return toolText(r), !r.ok
+	r := ExecCommand([]byte(args), defaultExecLimits)
+	return toolText(r), !r.OK
 }
 
 func TestParseExecArgs(t *testing.T) {
@@ -24,12 +54,12 @@ func TestParseExecArgs(t *testing.T) {
 		`{"command":"x","timeout_sec":601}`, `{"command":"x","timeout_sec":1.5}`,
 		`{"command":"x","max_output_bytes":-1}`, `{"command":"x","max_output_bytes":1.5}`, `{"command":"x","max_output_bytes":"a"}`}
 	for _, b := range bad {
-		if _, err := parseExecArgsWith(json.RawMessage(b), execCommandLimits(config.Default().ExecCommand)); err == nil {
+		if _, err := ParseExecArgs(json.RawMessage(b), defaultExecLimits); err == nil {
 			t.Errorf("断るはず：%s", b)
 		}
 	}
-	a, err := parseExecArgsWith(json.RawMessage(`{"command":"dir"}`), execCommandLimits(config.Default().ExecCommand))
-	if err != nil || a.shell != "cmd" || a.timeoutSec != 30 || a.maxOutput != 65536 {
+	a, err := ParseExecArgs(json.RawMessage(`{"command":"dir"}`), defaultExecLimits)
+	if err != nil || a.Shell != "cmd" || a.TimeoutSec != 30 || a.MaxOutput != 65536 {
 		t.Errorf("初期値：%+v %v", a, err)
 	}
 }

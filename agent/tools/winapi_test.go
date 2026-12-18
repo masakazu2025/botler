@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"errors"
@@ -91,7 +91,7 @@ func TestRealInputClick(t *testing.T) {
 	f := twoMonitors()
 	in, _ := newRealInput(f)
 	err := in.Click(4000, 10)
-	if ce, ok := err.(*codedError); !ok || ce.code != codeInvalidArgument || !strings.Contains(ce.msg, "画面の外") {
+	if ce, ok := err.(*CodedError); !ok || ce.Code != CodeInvalidArgument || !strings.Contains(ce.Msg, "画面の外") {
 		t.Errorf("画面の外：%v", err)
 	}
 	if len(f.calls) != 0 {
@@ -99,7 +99,7 @@ func TestRealInputClick(t *testing.T) {
 	}
 	// モニターの隙間：invalid_argument で、何も送らない
 	err = in.Click(3000, 900)
-	if ce, ok := err.(*codedError); !ok || ce.code != codeInvalidArgument || !strings.Contains(ce.msg, "隙間") {
+	if ce, ok := err.(*CodedError); !ok || ce.Code != CodeInvalidArgument || !strings.Contains(ce.Msg, "隙間") {
 		t.Errorf("隙間：%v", err)
 	}
 	if len(f.calls) != 0 {
@@ -141,7 +141,7 @@ func TestRealInputClick(t *testing.T) {
 }
 
 func TestRealInputPressKey(t *testing.T) {
-	k := keyCombo{Mods: []uint16{0x11, 0x10}, Key: 0x41}
+	k := KeyCombo{Mods: []uint16{0x11, 0x10}, Key: 0x41}
 	f := &fakeWin{}
 	in, waits := newRealInput(f)
 	if err := in.PressKey(k); err != nil {
@@ -169,7 +169,7 @@ func TestRealInputPressKey(t *testing.T) {
 func TestRealInputFocusWindow(t *testing.T) {
 	wins := []win.Window{{HWND: 7, Title: "Notepad - a", PID: 10, Process: "notepad.exe"}, {HWND: 8, Title: "Calc", PID: 11, Process: "calc.exe"}}
 	title := "notepad"
-	q := focusQuery{Title: &title}
+	q := FocusQuery{Title: &title}
 
 	// 最小化なら Restore してから前面に出す
 	f := &fakeWin{windows: wins, iconic: true, fgAfter: 1}
@@ -204,14 +204,14 @@ func TestRealInputFocusWindow(t *testing.T) {
 	f = &fakeWin{windows: wins}
 	in, _ = newRealInput(f)
 	_, err = in.FocusWindow(q)
-	if ce, ok := err.(*codedError); !ok || ce.code != codeFailedPrecond || !strings.Contains(ce.msg, "前面に出せなかった：Notepad - a") {
+	if ce, ok := err.(*CodedError); !ok || ce.Code != CodeFailedPrecond || !strings.Contains(ce.Msg, "前面に出せなかった：Notepad - a") {
 		t.Errorf("前面に出せない：%v", err)
 	}
 	// 一致なしは not_found（前面化には進まない）
 	none := "zzz"
 	f = &fakeWin{windows: wins}
 	in, _ = newRealInput(f)
-	if _, err := in.FocusWindow(focusQuery{Title: &none}); err == nil || len(f.calls) != 0 {
+	if _, err := in.FocusWindow(FocusQuery{Title: &none}); err == nil || len(f.calls) != 0 {
 		t.Errorf("一致なし：%v %v", err, f.calls)
 	}
 }

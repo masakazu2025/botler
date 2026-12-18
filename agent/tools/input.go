@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"time"
@@ -40,11 +40,11 @@ func (r realInput) Click(x, y int) error {
 		return err
 	}
 	if !rectContains(vs, x, y) {
-		return newCodedError(codeInvalidArgument, "座標 (%d, %d) が画面の外：x は %d〜%d、y は %d〜%d", x, y, vs.Left, vs.Left+vs.Width-1, vs.Top, vs.Top+vs.Height-1)
+		return NewCodedError(CodeInvalidArgument, "座標 (%d, %d) が画面の外：x は %d〜%d、y は %d〜%d", x, y, vs.Left, vs.Left+vs.Width-1, vs.Top, vs.Top+vs.Height-1)
 	}
 	// 仮想スクリーンは全モニターを囲む長方形なので、大きさや位置の違うモニターの間に隙間ができる
 	if !r.w.OnMonitor(x, y) {
-		return newCodedError(codeInvalidArgument, "座標 (%d, %d) にモニターがない（モニターの間の隙間）", x, y)
+		return NewCodedError(CodeInvalidArgument, "座標 (%d, %d) にモニターがない（モニターの間の隙間）", x, y)
 	}
 	if err := r.w.SetCursorPos(x, y); err != nil {
 		return err
@@ -67,7 +67,7 @@ func (r realInput) sendKey(vk uint16, up bool) error {
 	return nil
 }
 
-func (r realInput) PressKey(k keyCombo) error { return sendCombo(k, r.sendKey) }
+func (r realInput) PressKey(k KeyCombo) error { return sendCombo(k, r.sendKey) }
 
 func (r realInput) waitForeground(h uintptr) bool {
 	for i := 0; i < foregroundTries; i++ {
@@ -79,17 +79,17 @@ func (r realInput) waitForeground(h uintptr) bool {
 	return false
 }
 
-func (r realInput) FocusWindow(q focusQuery) (focusResult, error) {
+func (r realInput) FocusWindow(q FocusQuery) (FocusResult, error) {
 	if err := q.validate(); err != nil {
-		return focusResult{}, err
+		return FocusResult{}, err
 	}
 	wins, err := r.w.ListWindows()
 	if err != nil {
-		return focusResult{}, err
+		return FocusResult{}, err
 	}
 	w, err := pickWindow(wins, q)
 	if err != nil {
-		return focusResult{}, err
+		return FocusResult{}, err
 	}
 	if r.w.IsIconic(w.HWND) {
 		r.w.Restore(w.HWND)
@@ -102,8 +102,8 @@ func (r realInput) FocusWindow(q focusQuery) (focusResult, error) {
 		r.w.SetForeground(w.HWND)
 		r.w.BringToTop(w.HWND)
 		if !r.waitForeground(w.HWND) {
-			return focusResult{}, newCodedError(codeFailedPrecond, "前面に出せなかった：%s", w.Title)
+			return FocusResult{}, NewCodedError(CodeFailedPrecond, "前面に出せなかった：%s", w.Title)
 		}
 	}
-	return focusResult{Title: w.Title, PID: w.PID, Process: w.Process}, nil
+	return FocusResult{Title: w.Title, PID: w.PID, Process: w.Process}, nil
 }
