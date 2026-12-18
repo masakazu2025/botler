@@ -5,6 +5,31 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 - API 仕様と tool の一覧：[rest/README.md](rest/README.md)
 - 制約とやらないこと：[LIMITS.md](LIMITS.md)
 
+## パッケージの構成
+
+| パッケージ | 役目 |
+| --- | --- |
+| main | 起動。設定を読み、二重起動を防ぎ、REST の API を立ち上げる |
+| config | `botler.json` の読み込みと検証 |
+| win | Windows に触る所（画面の撮影・`SendInput`・子プロセス） |
+| tools | 各 tool の引数の検証と判断 |
+| orch | tool の振り分け・排他ロック・job の管理 |
+| rest | REST のハンドラー（受けた JSON の検証・結果の POST） |
+| fake | テスト用の偽物（テストからだけ import する） |
+
+import してよい向き（矢印の先を import する）：
+
+```text
+main  -> config, orch, rest, tools, win
+rest  -> config, orch, tools
+orch  -> config, tools
+tools -> win
+config, win -> （何も import しない）
+fake  -> tools        （orch・rest のテストからだけ import される）
+```
+
+正は [layers.txt](layers.txt)。CI（`.github/scripts/agent-layers.sh`）が `go list` と突き合わせる。
+
 ## 設定（botler.json）
 
 上限・デフォルト値・保存先・接続先は、exe と同じフォルダーの `botler.json` で変えられる。書き換えて Agent を起動し直せば効く（ビルドし直さない）。

@@ -26,7 +26,7 @@ const (
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
 func jobLimits(c config.Jobs) tools.ExecLimits {
 	return tools.ExecLimits{Tool: execCommandKindKey, DefTimeout: c.DefaultTimeoutSec, MaxTimeout: c.MaxTimeoutSec,
-		DefMaxOut: c.DefaultMaxOutputBytes, MinMax: 1, MaxM: c.MaxMaxOutputBytes, ZeroTimeout: true}
+		DefMaxOut: c.DefaultMaxOutputBytes, MinMaxOut: 1, MaxMaxOut: c.MaxMaxOutputBytes, ZeroTimeout: true}
 }
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
