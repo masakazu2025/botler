@@ -33,10 +33,10 @@ type execResult struct {
 
 // ExecLimits は exec_command 系の引数の範囲と初期値。値は呼ぶ側（設定を読む側）が決めて渡す。
 type ExecLimits struct {
-	Tool                    string
-	DefTimeout, MaxTimeout  int
-	DefMaxOut, MinMax, MaxM int  // MinMax は max_output_bytes の下限（0 なら上限なしを許す）
-	ZeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
+	Tool                            string
+	DefTimeout, MaxTimeout          int
+	DefMaxOut, MinMaxOut, MaxMaxOut int  // MinMaxOut は max_output_bytes の下限（0 なら上限なしを許す）、MaxMaxOut は上限
+	ZeroTimeout                     bool // timeout_sec の 0 を「時間切れなし」として許す
 }
 
 // ParseExecArgs は exec_command 系の引数を読んで確かめる。
@@ -78,11 +78,11 @@ func ParseExecArgs(raw json.RawMessage, lim ExecLimits) (ExecArgs, error) {
 	}
 	if a.MaxOutput != nil {
 		m := *a.MaxOutput
-		if m < JSONInt(lim.MinMax) || m > JSONInt(lim.MaxM) {
-			if lim.MinMax == 0 {
-				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.MaxM)
+		if m < JSONInt(lim.MinMaxOut) || m > JSONInt(lim.MaxMaxOut) {
+			if lim.MinMaxOut == 0 {
+				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.MaxMaxOut)
 			}
-			return r, fmt.Errorf("max_output_bytes は %d〜%d の整数（0 の上限なしは受けない）", lim.MinMax, lim.MaxM)
+			return r, fmt.Errorf("max_output_bytes は %d〜%d の整数（0 の上限なしは受けない）", lim.MinMaxOut, lim.MaxMaxOut)
 		}
 		r.MaxOutput = int(m)
 	}

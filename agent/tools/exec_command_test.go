@@ -12,7 +12,7 @@ import (
 )
 
 // defaultExecLimits は exec_command の既定の範囲（設定の既定値と同じ。tools は設定を読まない）。
-var defaultExecLimits = ExecLimits{Tool: "exec_command", DefTimeout: 30, MaxTimeout: 600, DefMaxOut: 65536, MinMax: 0, MaxM: 1 << 30}
+var defaultExecLimits = ExecLimits{Tool: "exec_command", DefTimeout: 30, MaxTimeout: 600, DefMaxOut: 65536, MinMaxOut: 0, MaxMaxOut: 1 << 30}
 
 // toolText は結果を、確かめやすい行の形にする（key: value の行と、--- stdout --- などの区切り）。
 // 失敗のときは code と message を入れ、ErrData があればそれも同じ形で続ける。
