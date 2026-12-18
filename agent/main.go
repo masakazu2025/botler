@@ -8,13 +8,14 @@ import (
 	"os"
 
 	"botler/agent/config"
+	"botler/agent/win"
 )
 
 // version は Agent のバージョン。ビルドのとき -ldflags "-X main.version=..." で埋め込む。
 var version = "dev"
 
 func main() {
-	if !acquireSingle() {
+	if !win.AcquireSingle() {
 		fmt.Fprintln(os.Stderr, "botler agent: もう 1 つ動いている。2 つ目は起動しない")
 		os.Exit(1)
 	}
@@ -27,8 +28,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "botler agent: 受け口がない。botler.json に \"rest\" の節を書く（rest/README.md）")
 		os.Exit(1)
 	}
-	initInput()
-	s := &server{cfg: cfg, input: realInput{}}
+	win.Init()
+	s := &server{cfg: cfg, input: realInput{w: winReal{}}}
 	rs, err := newRestServer(s, *cfg.Rest)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())

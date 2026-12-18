@@ -1,4 +1,4 @@
-package main
+package win
 
 import (
 	"syscall"
@@ -8,14 +8,14 @@ import (
 const errorAlreadyExists = 183
 
 var (
-	procCreateMutexW = syscall.NewLazyDLL("kernel32.dll").NewProc("CreateMutexW")
+	procCreateMutexW = kernel32.NewProc("CreateMutexW")
 
 	// singleMutex はプロセスが終わるまで持つ（GC に回収させない）。
 	singleMutex uintptr
 )
 
-// acquireSingle は、同じログオンセッションで最初の Agent なら true を返す。
-func acquireSingle() bool {
+// AcquireSingle は、同じログオンセッションで最初の Agent なら true を返す。
+func AcquireSingle() bool {
 	name, err := syscall.UTF16PtrFromString(`Local\botler-agent`)
 	if err != nil {
 		return true

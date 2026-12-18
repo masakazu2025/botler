@@ -1,18 +1,12 @@
-package main
+package win
 
 import (
 	"fmt"
-	"image"
-	"image/png"
-	"io"
 	"sync"
-	"syscall"
 	"unsafe"
 )
 
 var (
-	gdi32                  = syscall.NewLazyDLL("gdi32.dll")
-	procGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 	procGetDC              = user32.NewProc("GetDC")
 	procReleaseDC          = user32.NewProc("ReleaseDC")
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
@@ -25,12 +19,8 @@ var (
 )
 
 const (
-	smXVirtualScreen  = 76
-	smYVirtualScreen  = 77
-	smCXVirtualScreen = 78
-	smCYVirtualScreen = 79
-	srcCopy           = 0x00CC0020
-	dibRGBColors      = 0
+	srcCopy      = 0x00CC0020
+	dibRGBColors = 0
 )
 
 // bitmapInfoHeader は BITMAPINFOHEADER（40 バイト）。32 ビット色は色表が要らないので、これだけで足りる。
@@ -45,9 +35,16 @@ type bitmapInfoHeader struct {
 	clrImportant  uint32
 }
 
-// realShooter は GDI（BitBlt・CreateDIBSection。XP にもある）で仮想スクリーン全体を撮る。
+// Shot は撮ったままの生のビットマップ（BGRA、上の行から）。
+type Shot struct {
+	W, H int
+	Pix  []byte
+}
+
+// Shooter は GDI（BitBlt・CreateDIBSection。XP にもある）で仮想スクリーン全体を撮る。
 // DC と DIB セクション（32bpp・トップダウン）は使い回し、大きさが変わったときだけ作り直す。
-type realShooter struct {
+// ゼロ値のまま使える。
+type Shooter struct {
 	mu       sync.Mutex
 	w, h     int
 	mem, bmp uintptr
@@ -55,10 +52,8 @@ type realShooter struct {
 	bits     unsafe.Pointer // DIB のメモリ
 }
 
-var theShooter = &realShooter{}
-
 // release は使い回している DC とビットマップを解放する（mu を持って呼ぶ）。
-func (s *realShooter) release() {
+func (s *Shooter) release() {
 	if s.mem != 0 {
 		procSelectObject.Call(s.mem, s.old)
 		procDeleteObject.Call(s.bmp)
@@ -68,7 +63,7 @@ func (s *realShooter) release() {
 }
 
 // ensure は w x h の DIB セクションを持った DC を用意する（mu を持って呼ぶ）。
-func (s *realShooter) ensure(screen uintptr, w, h int) error {
+func (s *Shooter) ensure(screen uintptr, w, h int) error {
 	if s.mem != 0 && s.w == w && s.h == h {
 		return nil
 	}
@@ -89,7 +84,8 @@ func (s *realShooter) ensure(screen uintptr, w, h int) error {
 	return nil
 }
 
-func (s *realShooter) Grab() (*rawShot, error) {
+// Grab は仮想スクリーン全体を撮って、生の BGRA を返す。
+func (s *Shooter) Grab() (*Shot, error) {
 	m := func(i uintptr) int32 { r, _, _ := procGetSystemMetrics.Call(i); return int32(r) }
 	x, y, w, h := m(smXVirtualScreen), m(smYVirtualScreen), m(smCXVirtualScreen), m(smCYVirtualScreen)
 	if w <= 0 || h <= 0 {
@@ -113,16 +109,5 @@ func (s *realShooter) Grab() (*rawShot, error) {
 	n := int(w) * int(h) * 4
 	pix := make([]byte, n)
 	copy(pix, (*[1 << 30]byte)(s.bits)[:n:n])
-	return &rawShot{w: int(w), h: int(h), pix: pix}, nil
-}
-
-// Encode は生のデータを PNG にして w に書く。raw は書き換える。
-func (*realShooter) Encode(raw *rawShot, w io.Writer) error {
-	pix := raw.pix
-	for i := 0; i < len(pix); i += 4 {
-		pix[i], pix[i+2], pix[i+3] = pix[i+2], pix[i], 255
-	}
-	img := &image.RGBA{Pix: pix, Stride: raw.w * 4, Rect: image.Rect(0, 0, raw.w, raw.h)}
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	return enc.Encode(w, img)
+	return &Shot{W: int(w), H: int(h), Pix: pix}, nil
 }

@@ -1,6 +1,7 @@
-package main
+package win
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +14,6 @@ import (
 )
 
 var (
-	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
 	procMultiByteToWideChar  = kernel32.NewProc("MultiByteToWideChar")
 	procGetOEMCP             = kernel32.NewProc("GetOEMCP")
 	procCreateJobObjectW     = kernel32.NewProc("CreateJobObjectW")
@@ -32,11 +32,10 @@ const (
 	jobObjectExtendedLimitInformation = 9
 	jobObjectLimitKillOnJobClose      = 0x2000
 	pipeDrainGrace                    = time.Second
-	afterKillWait                     = 3 * time.Second
 )
 
-// oemToUTF8 は OEM コードページ（GetOEMCP。コンソールの有無によらない）の文字列を UTF-8 にする。
-func oemToUTF8(b []byte) string {
+// OEMToUTF8 は OEM コードページ（GetOEMCP。コンソールの有無によらない）の文字列を UTF-8 にする。
+func OEMToUTF8(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
@@ -48,6 +47,12 @@ func oemToUTF8(b []byte) string {
 	w := make([]uint16, n)
 	procMultiByteToWideChar.Call(cp, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&w[0])), n)
 	return string(utf16.Decode(w))
+}
+
+// Output は上限で切った出力の先頭と末尾。Omitted は間で省いたバイト数。
+type Output struct {
+	Head, Tail []byte
+	Omitted    int64
 }
 
 // capBuf は先頭 max/2 バイトと末尾 max-max/2 バイトだけ貯め、間は捨てる（パイプは読み続ける）。
@@ -100,10 +105,10 @@ func (c *capBuf) drain(r io.Reader, done chan<- struct{}) {
 	}
 }
 
-func (c *capBuf) snapshot() capOut {
+func (c *capBuf) snapshot() Output {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return capOut{append([]byte(nil), c.head...), append([]byte(nil), c.tail...), c.omitted}
+	return Output{append([]byte(nil), c.head...), append([]byte(nil), c.tail...), c.omitted}
 }
 
 func noInherit(f *os.File) {
@@ -114,8 +119,8 @@ func noInherit(f *os.File) {
 // 並列に起動したときに、ほかの子が書き側のハンドルを引き継いで、読みの終わりが来なくなるのを防ぐ。
 var spawnMu sync.Mutex
 
-// spawned は起動した子プロセスと、その出力の読み手。
-type spawned struct {
+// Proc は起動した子プロセスと、その出力の読み手。
+type Proc struct {
 	cmd              *exec.Cmd
 	outR, errR       *os.File
 	so, se           *capBuf
@@ -125,8 +130,18 @@ type spawned struct {
 	job              uintptr // Job Object。閉じたあとは 0
 }
 
+// Waited は子が終わったら 1 回だけ Wait の結果が来るチャンネル。
+func (p *Proc) Waited() <-chan error { return p.waited }
+
+// Stdout・Stderr は、今までに貯めた出力。
+func (p *Proc) Stdout() Output { return p.so.snapshot() }
+func (p *Proc) Stderr() Output { return p.se.snapshot() }
+
+// MaxOutput は Spawn に渡した出力の上限（0 は上限なし）。
+func (p *Proc) MaxOutput() int { return p.so.max }
+
 // setKillOnClose は Job Object に JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE を付ける。
-// ハンドルが閉じたとき（finish、または Agent のプロセスが終わったとき）に、Job の中の子の木が止まる。
+// ハンドルが閉じたとき（Finish、または Agent のプロセスが終わったとき）に、Job の中の子の木が止まる。
 // JOBOBJECT_EXTENDED_LIMIT_INFORMATION は 32 ビットで 112 バイト、64 ビットで 144 バイト。
 // LimitFlags は先頭から 16 バイト目（どちらも同じ）。ほかは 0 のままでよい。
 func setKillOnClose(job uintptr) bool {
@@ -140,23 +155,38 @@ func setKillOnClose(job uintptr) bool {
 	return r != 0
 }
 
-// spawn は a を起動する（待たずに戻る）。起動できなかったときだけ err を返す。
+// powershellScript は、出力を UTF-8 にしてから command を走らせる台本。
+// -EncodedCommand（UTF-16LE の base64）で渡すので、引用符は崩れない。
+// 設定と command は別の行にする（Get-Item などのエラーの表示に設定の行が混ざらない）。
+// command を & { } で包めば Write-Error でも混ざらないが、exit code が 0 になってしまうので包まない。
+func powershellScript(command string) string {
+	s := "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n$OutputEncoding=[Text.Encoding]::UTF8\n$ProgressPreference='SilentlyContinue'\n" + command
+	u := utf16.Encode([]rune(s))
+	b := make([]byte, 0, len(u)*2)
+	for _, c := range u {
+		b = append(b, byte(c), byte(c>>8))
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// Spawn は command を shell（"cmd" か "powershell"）で起動する（待たずに戻る）。起動できなかったときだけ err を返す。
+// maxOutput は出力の上限（0 は上限なし）。
 // killOnClose が true なら、Job Object に KILL_ON_JOB_CLOSE を付ける（start_job 用）。
-func spawn(a execArgs, killOnClose bool) (*spawned, error) {
+func Spawn(shell, command string, maxOutput int, killOnClose bool) (*Proc, error) {
 	cmd := exec.Command(os.Getenv("ComSpec"))
-	if a.shell == "powershell" {
+	if shell == "powershell" {
 		ps, err := exec.LookPath("powershell.exe")
 		if err != nil {
 			return nil, fmt.Errorf("powershell.exe が見つからない：%v", err)
 		}
 		cmd = exec.Command(ps)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + ps + `" -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ` + powershellScript(a.command)}
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + ps + `" -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ` + powershellScript(command)}
 	} else {
 		if cmd.Path == "" || os.Getenv("ComSpec") == "" {
 			cmd = exec.Command("cmd.exe")
 		}
 		// /s で外側の引用符だけを外させ、中身（| & > " など）はそのまま cmd に届ける
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + cmd.Path + `" /s /c "` + a.command + `"`}
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + cmd.Path + `" /s /c "` + command + `"`}
 	}
 	cmd.SysProcAttr.HideWindow = true
 	cmd.SysProcAttr.CreationFlags = createNoWindow
@@ -192,7 +222,7 @@ func spawn(a execArgs, killOnClose bool) (*spawned, error) {
 	outW.Close()
 	errW.Close()
 
-	p := &spawned{cmd: cmd, outR: outR, errR: errR, so: &capBuf{max: a.maxOutput}, se: &capBuf{max: a.maxOutput},
+	p := &Proc{cmd: cmd, outR: outR, errR: errR, so: &capBuf{max: maxOutput}, se: &capBuf{max: maxOutput},
 		outDone: make(chan struct{}), errDone: make(chan struct{}), waited: make(chan error, 1)}
 	go p.so.drain(outR, p.outDone)
 	go p.se.drain(errR, p.errDone)
@@ -221,8 +251,8 @@ func spawn(a execArgs, killOnClose bool) (*spawned, error) {
 	return p, nil
 }
 
-// kill は子の木ごと止める。finish のあとに呼んでも害はない。
-func (p *spawned) kill() {
+// Kill は子の木ごと止める。Finish のあとに呼んでも害はない。
+func (p *Proc) Kill() {
 	p.mu.Lock()
 	if p.job != 0 {
 		procTerminateJobObject.Call(p.job, 1)
@@ -231,8 +261,8 @@ func (p *spawned) kill() {
 	p.cmd.Process.Kill()
 }
 
-// finish は、子が終わったあとに出力の読み終わりを（少しだけ）待ち、後始末をする。
-func (p *spawned) finish() {
+// Finish は、子が終わったあとに出力の読み終わりを（少しだけ）待ち、後始末をする。
+func (p *Proc) Finish() {
 	// 孫プロセスがパイプを握ったままでも戻れるよう、読み終わりを待つのは少しだけ
 	// 締め切りは 1 本の合図（閉じたチャンネル）にして、何本目の待ちでも同じ時刻で切る
 	expired := make(chan struct{})
@@ -255,8 +285,8 @@ func (p *spawned) finish() {
 	p.mu.Unlock()
 }
 
-// exitCodeOf は Wait の結果から終了コードを取り出す。
-func exitCodeOf(werr error) (int, error) {
+// ExitCode は Wait の結果から終了コードを取り出す。
+func ExitCode(werr error) (int, error) {
 	if ee, ok := werr.(*exec.ExitError); ok {
 		if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
 			return ws.ExitStatus(), nil
@@ -266,54 +296,4 @@ func exitCodeOf(werr error) (int, error) {
 		return 0, fmt.Errorf("待っている途中で失敗：%v", werr)
 	}
 	return 0, nil
-}
-
-// runCommand は a を走らせる。起動できなかったときだけ err を返す。
-func runCommand(a execArgs) (execResult, error) {
-	var res execResult
-	p, err := spawn(a, false)
-	if err != nil {
-		return res, err
-	}
-	timer := time.NewTimer(time.Duration(a.timeoutSec) * time.Second)
-	defer timer.Stop()
-	var werr error
-	select {
-	case werr = <-p.waited:
-	case <-timer.C:
-		res.timedOut = true
-		p.kill()
-		select {
-		case werr = <-p.waited:
-		case <-time.After(afterKillWait):
-		}
-	}
-	p.finish()
-
-	res.stdout, res.stderr, res.maxOutput = p.so.snapshot(), p.se.snapshot(), a.maxOutput
-	if !res.timedOut {
-		code, err := exitCodeOf(werr)
-		if err != nil {
-			return res, err
-		}
-		res.exitCode = code
-	}
-	return res, nil
-}
-
-func (s *server) execCommand(args []byte) toolOut {
-	a, err := parseExecArgsWith(args, execCommandLimits(s.cfg.ExecCommand))
-	if err != nil {
-		return toolInvalid(err.Error())
-	}
-	res, err := runCommand(a)
-	if err != nil {
-		return toolInternal("exec_command に失敗：" + err.Error())
-	}
-	if res.timedOut {
-		out := toolFail(codeDeadlineExceeded, fmt.Sprintf("%d 秒でタイムアウト。プロセスを終了した", a.timeoutSec))
-		out.errData = execOutData(res, oemToUTF8)
-		return out
-	}
-	return toolOK(execData(res, oemToUTF8))
 }
