@@ -47,7 +47,7 @@ type Config struct {
 	ExecCommand ExecCommand `json:"exec_command"`
 	Jobs        Jobs        `json:"jobs"`
 	Screenshot  Screenshot  `json:"screenshot"`
-	Rest        *Rest       `json:"rest,omitempty"` // nil なら受け口がないので、起動しない
+	Rest        *Rest       `json:"rest,omitempty"` // nil なら REST の設定がないので、起動しない
 }
 
 // Default は設定がないときの値（今までの値）。
@@ -240,7 +240,7 @@ func Path() string {
 	return filepath.Join(filepath.Dir(exe), fileName)
 }
 
-// Rest は REST の受け口の設定。"rest" の節がなければ nil（Agent は起動しない）。
+// Rest は REST の設定。"rest" の節がなければ nil（Agent は起動しない）。
 type Rest struct {
 	Listen    string   `json:"listen"`
 	Token     string   `json:"token"`

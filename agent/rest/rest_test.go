@@ -23,7 +23,7 @@ import (
 
 const testToken = "0123456789abcdefXYZ"
 
-// gotEnv は受け口に届いた 1 通。
+// gotEnv は結果の送信先に届いた 1 通。
 type gotEnv struct {
 	raw    []byte
 	ctype  string
@@ -169,7 +169,7 @@ func (e *restEnv) waitSink(t *testing.T) {
 	select {
 	case <-e.sink.got:
 	case <-time.After(5 * time.Second):
-		t.Fatal("結果が受け口に届かない")
+		t.Fatal("結果が送信先に届かない")
 	}
 }
 
@@ -507,7 +507,7 @@ func TestRestRetryThenSuccess(t *testing.T) {
 func TestRestUnreachableResultURL(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
-	e.sts.Close() // 受け口を止める
+	e.sts.Close() // 結果の送信先を止める
 	e.post(t, testToken, `{"id":"o1","tool":"screenshot"}`)
 	e.rs.wg.Wait()
 	if len(shotFiles(e.dir)) != 1 {

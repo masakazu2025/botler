@@ -22,7 +22,7 @@ import (
 	"botler/agent/tools"
 )
 
-// REST の受け口。取り決めは rest/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
+// REST の API。取り決めは rest/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
@@ -48,7 +48,7 @@ type Handler struct {
 	wg      sync.WaitGroup // 実行・送信中のもの（テストが待つ）
 }
 
-// New は REST の受け口を作る。version は started と結果の agent.version に載せる。
+// New は REST のハンドラーを作る。version は started と結果の agent.version に載せる。
 func New(s *orch.Orch, rc config.Rest, version string) (*Handler, error) {
 	if probs := rc.Validate(); len(probs) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(probs, "\n"))
