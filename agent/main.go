@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"botler/agent/config"
+	"botler/agent/orch"
 	"botler/agent/tools"
 	"botler/agent/win"
 )
@@ -30,7 +31,7 @@ func main() {
 		os.Exit(1)
 	}
 	win.Init()
-	s := &server{cfg: cfg, input: tools.NewInput()}
+	s := orch.New(cfg, orch.Deps{Input: tools.NewInput()})
 	rs, err := newRestServer(s, *cfg.Rest)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())

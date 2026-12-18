@@ -1,4 +1,4 @@
-package main
+package orch
 
 import (
 	"encoding/json"
@@ -10,7 +10,6 @@ import (
 
 	"botler/agent/config"
 	"botler/agent/tools"
-	"botler/agent/win"
 )
 
 const (
@@ -32,14 +31,14 @@ func jobLimits(c config.Jobs) tools.ExecLimits {
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
 // 値は args を検査して、起動する関数を返す。画面の入力を使うものはここに入れない。
-var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, error){
-	execCommandKindKey: func(s *server, args json.RawMessage) (jobStarter, error) {
+var jobKinds = map[string]func(s *Orch, args json.RawMessage) (jobStarter, error){
+	execCommandKindKey: func(s *Orch, args json.RawMessage) (jobStarter, error) {
 		a, err := tools.ParseExecArgs(args, jobLimits(s.cfg.Jobs))
 		if err != nil {
 			return nil, err
 		}
 		return func(id int) (jobProc, int, error) {
-			p, err := win.Spawn(a.Shell, a.Command, a.MaxOutput, true)
+			p, err := tools.SpawnJob(a)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -53,17 +52,19 @@ type jobStarter func(id int) (jobProc, int, error)
 
 // jobProc は job の本体（子プロセス）。
 type jobProc interface {
-	waitCh() <-chan error // 終わったら 1 回だけ結果が来る
-	kill()                // 止める（終わったあとに呼んでも害はない）
-	finish()              // 終わったあとの後始末
+	waitCh() <-chan error             // 終わったら 1 回だけ結果が来る
+	kill()                            // 止める（終わったあとに呼んでも害はない）
+	finish()                          // 終わったあとの後始末
+	exitCode(werr error) (int, error) // waitCh の結果から終了コードを取る
 }
 
 // execProc は子プロセスの job。
-type execProc struct{ *win.Proc }
+type execProc struct{ *tools.JobProc }
 
-func (e *execProc) waitCh() <-chan error { return e.Waited() }
-func (e *execProc) kill()                { e.Kill() }
-func (e *execProc) finish()              { e.Finish() }
+func (e *execProc) waitCh() <-chan error             { return e.Waited() }
+func (e *execProc) kill()                            { e.Kill() }
+func (e *execProc) finish()                          { e.Finish() }
+func (e *execProc) exitCode(werr error) (int, error) { return e.ExitCode(werr) }
 
 func jobKindNames() string {
 	var n []string
@@ -119,7 +120,7 @@ func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, err
 		return 0, err
 	}
 	j := &job{id: id, state: jobStateRunning, p: p, done: make(chan struct{})}
-	if ep, ok := p.(*execProc); ok && ep.Proc != nil {
+	if ep, ok := p.(*execProc); ok && ep.JobProc != nil {
 		j.maxOutput = ep.MaxOutput()
 	}
 	m.mu.Lock()
@@ -169,9 +170,7 @@ func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
 		j.state = jobStateTimedOut
 	default:
 		j.state = jobStateExited
-		if ec, ok := p.(interface{ exitCode() int }); ok {
-			j.exitCode, j.hasExit = ec.exitCode(), true
-		} else if code, err := win.ExitCode(werr); err == nil {
+		if code, err := p.exitCode(werr); err == nil {
 			j.exitCode, j.hasExit = code, true
 		}
 	}
@@ -203,7 +202,7 @@ func parseJobID(args json.RawMessage, tool string) (int, error) {
 	return int(*a.JobID), nil
 }
 
-func (s *server) startJob(args json.RawMessage) tools.Out {
+func (s *Orch) startJob(args json.RawMessage) tools.Out {
 	var a struct {
 		Kind *string         `json:"kind"`
 		Args json.RawMessage `json:"args"`
@@ -230,7 +229,7 @@ func (s *server) startJob(args json.RawMessage) tools.Out {
 	return tools.OK(map[string]interface{}{"job_id": id})
 }
 
-func (s *server) jobStatus(args json.RawMessage) tools.Out {
+func (s *Orch) jobStatus(args json.RawMessage) tools.Out {
 	id, err := parseJobID(args, jobStatusToolName)
 	if err != nil {
 		return tools.Invalid(err.Error())
@@ -241,13 +240,13 @@ func (s *server) jobStatus(args json.RawMessage) tools.Out {
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
-	stdout, stderr := ep.Stdout(), ep.Stderr()
+	out := ep.Output()
 	j.mu.Lock()
 	state, code, hasExit := j.state, j.exitCode, j.hasExit
 	j.mu.Unlock()
 	live := state == jobStateRunning
 	if !live {
-		stdout, stderr = ep.Stdout(), ep.Stderr()
+		out = ep.Output()
 	}
 	var exit interface{} // exited のときだけ整数。それ以外は null
 	if hasExit {
@@ -258,14 +257,14 @@ func (s *server) jobStatus(args json.RawMessage) tools.Out {
 		"kind":                 execCommandKindKey,
 		"state":                state,
 		"exit_code":            exit,
-		"stdout":               tools.DecodeCapLive(stdout, live, win.OEMToUTF8),
-		"stderr":               tools.DecodeCapLive(stderr, live, win.OEMToUTF8),
-		"stdout_omitted_bytes": stdout.Omitted,
-		"stderr_omitted_bytes": stderr.Omitted,
+		"stdout":               out.Stdout(live),
+		"stderr":               out.Stderr(live),
+		"stdout_omitted_bytes": out.StdoutOmitted(),
+		"stderr_omitted_bytes": out.StderrOmitted(),
 	})
 }
 
-func (s *server) stopJob(args json.RawMessage) tools.Out {
+func (s *Orch) stopJob(args json.RawMessage) tools.Out {
 	id, err := parseJobID(args, stopJobToolName)
 	if err != nil {
 		return tools.Invalid(err.Error())

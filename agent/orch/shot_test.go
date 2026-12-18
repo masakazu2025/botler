@@ -1,4 +1,4 @@
-package main
+package orch
 
 import (
 	"io/ioutil"
@@ -10,12 +10,12 @@ import (
 	"time"
 )
 
-func shotServer(t *testing.T, f *fakeShooter) (*server, func()) {
+func shotServer(t *testing.T, f *fakeShooter) (*Orch, func()) {
 	dir, err := ioutil.TempDir("", "shots")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &server{cfg: config.Default(), input: &fakeInput{}, shooter: f, shotDir: dir}, func() { os.RemoveAll(dir) }
+	return New(config.Default(), Deps{Input: &fakeInput{}, Shooter: f, ShotDir: dir}), func() { os.RemoveAll(dir) }
 }
 
 func TestScreenshotNoLock(t *testing.T) {
@@ -25,7 +25,7 @@ func TestScreenshotNoLock(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
 	s.inputMu.Lock() // 入力が動いている間も待たない
-	r := s.callTool("screenshot", nil)
+	r := s.CallTool("screenshot", nil)
 	s.inputMu.Unlock()
 	if !r.OK || len(r.PNG) == 0 || r.Data["taken_at"] == nil {
 		t.Errorf("%+v", r)
@@ -39,7 +39,7 @@ func TestScreenshotNoLock(t *testing.T) {
 func TestStartJobScreenshotKindGone(t *testing.T) {
 	s, done := shotServer(t, &fakeShooter{})
 	defer done()
-	r := s.callTool("start_job", []byte(`{"kind":"screenshot","args":{"interval_ms":100}}`))
+	r := s.CallTool("start_job", []byte(`{"kind":"screenshot","args":{"interval_ms":100}}`))
 	if !!r.OK {
 		t.Errorf("screenshot の job は起動しないはず：%s", toolText(r))
 	}
