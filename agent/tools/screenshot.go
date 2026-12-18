@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 	"botler/agent/win"
 )
 
-// shooter は画面を撮る（Grab）のと、PNG にする（Encode）のを分けて持つ。テストでは差し替える。
-type shooter interface {
+// Shooter は画面を撮る（Grab）のと、PNG にする（Encode）のを分けて持つ。テストでは差し替える。
+type Shooter interface {
 	// Grab は画面全体を生のデータで取る。PNG 化・書き込みはしない。
 	Grab() (*win.Shot, error)
 	// Encode は生のデータを PNG にして w に書く（メモリで渡すときに使う）。raw は書き換えてよい。
@@ -21,7 +21,7 @@ type shooter interface {
 }
 
 // encodeShot は raw を PNG にしてメモリに入れる。
-func encodeShot(sh shooter, raw *win.Shot) ([]byte, error) {
+func encodeShot(sh Shooter, raw *win.Shot) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := sh.Encode(raw, &buf); err != nil {
 		return nil, err
@@ -29,16 +29,8 @@ func encodeShot(sh shooter, raw *win.Shot) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// shotsRoot は保存先のフォルダー。Agent の実行ファイルと同じフォルダーの shots。
-func (s *server) shotsRoot() string {
-	if s.shotDir != "" {
-		return s.shotDir
-	}
-	return resolveShotDir(s.cfg.Screenshot.Dir)
-}
-
-// resolveShotDir は設定の保存先を絶対のパスにする。相対なら実行ファイルのフォルダーから。
-func resolveShotDir(dir string) string {
+// ResolveShotDir は設定の保存先を絶対のパスにする。相対なら実行ファイルのフォルダーから。
+func ResolveShotDir(dir string) string {
 	if filepath.IsAbs(dir) {
 		return dir
 	}
@@ -49,27 +41,23 @@ func resolveShotDir(dir string) string {
 	return filepath.Join(filepath.Dir(exe), dir)
 }
 
-func (s *server) shooterOrReal() shooter {
-	if s.shooter != nil {
-		return s.shooter
-	}
-	return theShooter
-}
-
-// screenshot は tool screenshot。撮った PNG はファイルにせず結果に持たせる（送れなかったときだけ deliver が書く）。
-func (s *server) screenshot() toolOut {
+// Screenshot は tool screenshot。撮った PNG はファイルにせず結果に持たせる（送れなかったときだけ呼ぶ側が書く）。
+// sh が nil なら本物で撮る。テストでは差し替える。
+func Screenshot(sh Shooter) Out {
 	at := time.Now()
-	sh := s.shooterOrReal()
+	if sh == nil {
+		sh = theShooter
+	}
 	raw, err := sh.Grab()
 	if err != nil {
-		return toolInternal("screenshot に失敗：" + err.Error())
+		return Internal("screenshot に失敗：" + err.Error())
 	}
 	data, err := encodeShot(sh, raw)
 	if err != nil {
-		return toolInternal("screenshot に失敗：" + err.Error())
+		return Internal("screenshot に失敗：" + err.Error())
 	}
-	out := toolOK(map[string]interface{}{"taken_at": at.Format(timeLayoutMs)})
-	out.png, out.takenAt = data, at
+	out := OK(map[string]interface{}{"taken_at": at.Format(TimeLayoutMs)})
+	out.PNG, out.TakenAt = data, at
 	return out
 }
 

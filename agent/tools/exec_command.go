@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"encoding/json"
@@ -7,21 +7,20 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"botler/agent/config"
 	"botler/agent/win"
 )
 
 const (
 	minTimeoutSec = 1
-	afterKillWait = 3 * time.Second // 止めたあと、終わるのを待つ長さ
+	AfterKillWait = 3 * time.Second // 止めたあと、終わるのを待つ長さ
 )
 
-// execArgs は exec_command の検査済みの引数。
-type execArgs struct {
-	command    string
-	shell      string // "cmd" か "powershell"
-	timeoutSec int
-	maxOutput  int // 0 は上限なし
+// ExecArgs は exec_command の検査済みの引数。
+type ExecArgs struct {
+	Command    string
+	Shell      string // "cmd" か "powershell"
+	TimeoutSec int
+	MaxOutput  int // 0 は上限なし
 }
 
 // execResult は走らせた結果。
@@ -32,64 +31,60 @@ type execResult struct {
 	maxOutput      int
 }
 
-// execLimits は exec_command 系の引数の範囲と初期値。
-type execLimits struct {
-	tool                    string
-	defTimeout, maxTimeout  int
-	defMaxOut, minMax, maxM int  // minMax は max_output_bytes の下限（0 なら上限なしを許す）
-	zeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
+// ExecLimits は exec_command 系の引数の範囲と初期値。値は呼ぶ側（設定を読む側）が決めて渡す。
+type ExecLimits struct {
+	Tool                    string
+	DefTimeout, MaxTimeout  int
+	DefMaxOut, MinMax, MaxM int  // MinMax は max_output_bytes の下限（0 なら上限なしを許す）
+	ZeroTimeout             bool // timeout_sec の 0 を「時間切れなし」として許す
 }
 
-// execCommandLimits は exec_command の引数の範囲。値は設定（config）から来る。
-func execCommandLimits(c config.ExecCommand) execLimits {
-	return execLimits{"exec_command", c.DefaultTimeoutSec, c.MaxTimeoutSec, c.DefaultMaxOutputBytes, 0, c.MaxMaxOutputBytes, false}
-}
-
-func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
+// ParseExecArgs は exec_command 系の引数を読んで確かめる。
+func ParseExecArgs(raw json.RawMessage, lim ExecLimits) (ExecArgs, error) {
 	var a struct {
 		Command    *string  `json:"command"`
 		Shell      *string  `json:"shell"`
-		TimeoutSec *jsonInt `json:"timeout_sec"`
-		MaxOutput  *jsonInt `json:"max_output_bytes"`
+		TimeoutSec *JSONInt `json:"timeout_sec"`
+		MaxOutput  *JSONInt `json:"max_output_bytes"`
 	}
-	if err := decodeArgs(raw, &a); err != nil || a.Command == nil {
-		return execArgs{}, fmt.Errorf("%s には文字列の command が要る", lim.tool)
+	if err := DecodeArgs(raw, &a); err != nil || a.Command == nil {
+		return ExecArgs{}, fmt.Errorf("%s には文字列の command が要る", lim.Tool)
 	}
-	r := execArgs{command: *a.Command, shell: "cmd", timeoutSec: lim.defTimeout, maxOutput: lim.defMaxOut}
-	if strings.TrimSpace(r.command) == "" {
+	r := ExecArgs{Command: *a.Command, Shell: "cmd", TimeoutSec: lim.DefTimeout, MaxOutput: lim.DefMaxOut}
+	if strings.TrimSpace(r.Command) == "" {
 		return r, fmt.Errorf("command が空")
 	}
-	if strings.ContainsRune(r.command, 0) {
+	if strings.ContainsRune(r.Command, 0) {
 		return r, fmt.Errorf("command に NUL 文字は入れられない")
 	}
 	if a.Shell != nil {
 		if *a.Shell != "cmd" && *a.Shell != "powershell" {
 			return r, fmt.Errorf("shell は \"cmd\" か \"powershell\" だけ：%q", *a.Shell)
 		}
-		r.shell = *a.Shell
+		r.Shell = *a.Shell
 	}
 	if a.TimeoutSec != nil {
 		t := *a.TimeoutSec
-		if lim.zeroTimeout && t == 0 {
-			r.timeoutSec = 0 // 時間切れなし
-		} else if t < minTimeoutSec || t > jsonInt(lim.maxTimeout) {
-			if lim.zeroTimeout {
-				return r, fmt.Errorf("timeout_sec は 0（時間切れなし）か %d〜%d の整数", minTimeoutSec, lim.maxTimeout)
+		if lim.ZeroTimeout && t == 0 {
+			r.TimeoutSec = 0 // 時間切れなし
+		} else if t < minTimeoutSec || t > JSONInt(lim.MaxTimeout) {
+			if lim.ZeroTimeout {
+				return r, fmt.Errorf("timeout_sec は 0（時間切れなし）か %d〜%d の整数", minTimeoutSec, lim.MaxTimeout)
 			}
-			return r, fmt.Errorf("timeout_sec は %d〜%d の整数", minTimeoutSec, lim.maxTimeout)
+			return r, fmt.Errorf("timeout_sec は %d〜%d の整数", minTimeoutSec, lim.MaxTimeout)
 		} else {
-			r.timeoutSec = int(t)
+			r.TimeoutSec = int(t)
 		}
 	}
 	if a.MaxOutput != nil {
 		m := *a.MaxOutput
-		if m < jsonInt(lim.minMax) || m > jsonInt(lim.maxM) {
-			if lim.minMax == 0 {
-				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.maxM)
+		if m < JSONInt(lim.MinMax) || m > JSONInt(lim.MaxM) {
+			if lim.MinMax == 0 {
+				return r, fmt.Errorf("max_output_bytes は 0〜%d の整数（0 は上限なし）", lim.MaxM)
 			}
-			return r, fmt.Errorf("max_output_bytes は %d〜%d の整数（0 の上限なしは受けない）", lim.minMax, lim.maxM)
+			return r, fmt.Errorf("max_output_bytes は %d〜%d の整数（0 の上限なしは受けない）", lim.MinMax, lim.MaxM)
 		}
-		r.maxOutput = int(m)
+		r.MaxOutput = int(m)
 	}
 	return r, nil
 }
@@ -124,12 +119,12 @@ func decodeOutput(b []byte, cutStart, cutEnd bool, oem func([]byte) string) stri
 
 // decodeCap は先頭と末尾を別々に直し、省いたところに印を入れてつなぐ。
 func decodeCap(c win.Output, oem func([]byte) string) string {
-	return decodeCapLive(c, false, oem)
+	return DecodeCapLive(c, false, oem)
 }
 
-// decodeCapLive は、まだ出力が増えている途中なら live を true にする。
+// DecodeCapLive は、まだ出力が増えている途中なら live を true にする。
 // 末尾の欠けた文字（次の読みで続きが来る）を落とし、文字化けさせない。
-func decodeCapLive(c win.Output, live bool, oem func([]byte) string) string {
+func DecodeCapLive(c win.Output, live bool, oem func([]byte) string) string {
 	if c.Omitted == 0 {
 		return decodeOutput(c.Head, false, live, oem)
 	}
@@ -156,13 +151,13 @@ func execData(r execResult, oem func([]byte) string) map[string]interface{} {
 }
 
 // runCommand は a を走らせる。起動できなかったときだけ err を返す。
-func runCommand(a execArgs) (execResult, error) {
+func runCommand(a ExecArgs) (execResult, error) {
 	var res execResult
-	p, err := win.Spawn(a.shell, a.command, a.maxOutput, false)
+	p, err := win.Spawn(a.Shell, a.Command, a.MaxOutput, false)
 	if err != nil {
 		return res, err
 	}
-	timer := time.NewTimer(time.Duration(a.timeoutSec) * time.Second)
+	timer := time.NewTimer(time.Duration(a.TimeoutSec) * time.Second)
 	defer timer.Stop()
 	var werr error
 	select {
@@ -172,12 +167,12 @@ func runCommand(a execArgs) (execResult, error) {
 		p.Kill()
 		select {
 		case werr = <-p.Waited():
-		case <-time.After(afterKillWait):
+		case <-time.After(AfterKillWait):
 		}
 	}
 	p.Finish()
 
-	res.stdout, res.stderr, res.maxOutput = p.Stdout(), p.Stderr(), a.maxOutput
+	res.stdout, res.stderr, res.maxOutput = p.Stdout(), p.Stderr(), a.MaxOutput
 	if !res.timedOut {
 		code, err := win.ExitCode(werr)
 		if err != nil {
@@ -188,19 +183,20 @@ func runCommand(a execArgs) (execResult, error) {
 	return res, nil
 }
 
-func (s *server) execCommand(args []byte) toolOut {
-	a, err := parseExecArgsWith(args, execCommandLimits(s.cfg.ExecCommand))
+// ExecCommand は tool exec_command。引数の範囲は lim で決まる。
+func ExecCommand(args []byte, lim ExecLimits) Out {
+	a, err := ParseExecArgs(args, lim)
 	if err != nil {
-		return toolInvalid(err.Error())
+		return Invalid(err.Error())
 	}
 	res, err := runCommand(a)
 	if err != nil {
-		return toolInternal("exec_command に失敗：" + err.Error())
+		return Internal("exec_command に失敗：" + err.Error())
 	}
 	if res.timedOut {
-		out := toolFail(codeDeadlineExceeded, fmt.Sprintf("%d 秒でタイムアウト。プロセスを終了した", a.timeoutSec))
-		out.errData = execOutData(res, win.OEMToUTF8)
+		out := Fail(CodeDeadlineExceeded, fmt.Sprintf("%d 秒でタイムアウト。プロセスを終了した", a.TimeoutSec))
+		out.ErrData = execOutData(res, win.OEMToUTF8)
 		return out
 	}
-	return toolOK(execData(res, win.OEMToUTF8))
+	return OK(execData(res, win.OEMToUTF8))
 }

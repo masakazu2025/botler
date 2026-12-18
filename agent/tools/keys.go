@@ -1,4 +1,4 @@
-package main
+package tools
 
 import (
 	"fmt"
@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// keyCombo は押しっぱなしにするキー（押す順）と、押して離す本体のキー。値は仮想キーコード。
-type keyCombo struct {
+// KeyCombo は押しっぱなしにするキー（押す順）と、押して離す本体のキー。値は仮想キーコード。
+type KeyCombo struct {
 	Mods []uint16
 	Key  uint16
 }
@@ -206,17 +206,17 @@ func parseVK(p string) (uint16, error) {
 
 // parseKey は "VK_CONTROL+VK_A" や "0x11+0x41" を仮想キーに直す。大文字・小文字は区別しない。
 // 最後の部分が押して離すキーで、それより前は押しっぱなしにするキー。
-func parseKey(s string) (keyCombo, error) {
-	var c keyCombo
+func parseKey(s string) (KeyCombo, error) {
+	var c KeyCombo
 	parts := strings.Split(s, "+")
 	for i, p := range parts {
 		p = strings.TrimSpace(p)
 		if p == "" {
-			return keyCombo{}, fmt.Errorf("空の部分がある：%q。%s", s, keyHelp)
+			return KeyCombo{}, fmt.Errorf("空の部分がある：%q。%s", s, keyHelp)
 		}
 		vk, err := parseVK(p)
 		if err != nil {
-			return keyCombo{}, err
+			return KeyCombo{}, err
 		}
 		if i < len(parts)-1 {
 			c.Mods = append(c.Mods, vk)
@@ -229,7 +229,7 @@ func parseKey(s string) (keyCombo, error) {
 
 // sendCombo はキーの組み合わせを送る。修飾キーを順に押し、本体を押して離し、修飾キーを逆順に離す。
 // どこで失敗しても、押したキーのキーアップを逆順で必ず送る。返すのは最初のエラー。
-func sendCombo(k keyCombo, send func(vk uint16, up bool) error) error {
+func sendCombo(k KeyCombo, send func(vk uint16, up bool) error) error {
 	var pressed []uint16
 	var first error
 	for _, vk := range append(append([]uint16{}, k.Mods...), k.Key) {
