@@ -9,6 +9,7 @@ import (
 
 	"botler/agent/config"
 	"botler/agent/orch"
+	"botler/agent/rest"
 	"botler/agent/tools"
 	"botler/agent/win"
 )
@@ -32,7 +33,7 @@ func main() {
 	}
 	win.Init()
 	s := orch.New(cfg, orch.Deps{Input: tools.NewInput()})
-	rs, err := newRestServer(s, *cfg.Rest)
+	rs, err := rest.New(s, *cfg.Rest, version)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())
 		os.Exit(1)
@@ -43,8 +44,8 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 開いた", cfg.Rest.Listen)
-	rs.notifyStarted()
-	err = rs.httpServer(cfg.Rest.Listen).Serve(ln)
+	rs.NotifyStarted()
+	err = rs.HTTPServer(cfg.Rest.Listen).Serve(ln)
 	fmt.Fprintln(os.Stderr, "botler agent: rest: 止まった：", err)
 	os.Exit(1)
 }

@@ -1,4 +1,4 @@
-package main
+package rest
 
 import (
 	"encoding/base64"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/fake"
 	"botler/agent/orch"
 	"botler/agent/tools"
 )
@@ -63,7 +64,7 @@ func (g gotEnv) keys(t *testing.T, raw []byte) map[string]json.RawMessage {
 	return m
 }
 
-// sink は Server の代わりの結果受信側。
+// sink は Server（結果の送り先）の代わりの結果受信側。
 type sink struct {
 	mu       sync.Mutex
 	status   int // 0 なら 200
@@ -101,8 +102,8 @@ func (k *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type restEnv struct {
 	in      tools.Input
-	shooter *fakeShooter
-	rs      *restServer
+	shooter *fake.Shooter
+	rs      *Handler
 	ts      *httptest.Server
 	sink    *sink
 	sts     *httptest.Server
@@ -113,7 +114,7 @@ type restEnv struct {
 
 func newRestEnv(t *testing.T, allow []string) *restEnv {
 	t.Helper()
-	return newRestEnvInput(t, allow, &fakeInput{})
+	return newRestEnvInput(t, allow, &fake.Input{})
 }
 
 func newRestEnvInput(t *testing.T, allow []string, in tools.Input) *restEnv {
@@ -124,9 +125,9 @@ func newRestEnvInput(t *testing.T, allow []string, in tools.Input) *restEnv {
 	}
 	e := &restEnv{dir: dir, sink: newSink()}
 	e.sts = httptest.NewServer(e.sink)
-	e.in, e.shooter = in, &fakeShooter{}
+	e.in, e.shooter = in, &fake.Shooter{}
 	s := orch.New(config.Default(), orch.Deps{Input: in, Shooter: e.shooter, ShotDir: dir})
-	rs, err := newRestServer(s, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"})
+	rs, err := New(s, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"}, "dev")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +224,7 @@ func TestRestRejectsIPAndToken(t *testing.T) {
 		}
 		wantErrBody(t, "401", b, "unauthenticated")
 	}
-	if len(e.s().clicks) != 0 || len(e2.s().clicks) != 0 {
+	if len(e.s().Clicks) != 0 || len(e2.s().Clicks) != 0 {
 		t.Error("断ったのに実行した")
 	}
 	if e.sink.hits != 0 || e2.sink.hits != 0 {
@@ -231,7 +232,7 @@ func TestRestRejectsIPAndToken(t *testing.T) {
 	}
 }
 
-func (e *restEnv) s() *fakeInput { return e.in.(*fakeInput) }
+func (e *restEnv) s() *fake.Input { return e.in.(*fake.Input) }
 
 func TestRestNotFoundAndMethod(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
@@ -265,7 +266,7 @@ func TestRestBadRequests(t *testing.T) {
 		}
 		wantErrBody(t, fmt.Sprintf("%.40s", b), body, "invalid_argument")
 	}
-	if e.sink.hits != 0 || len(e.s().clicks) != 0 {
+	if e.sink.hits != 0 || len(e.s().Clicks) != 0 {
 		t.Error("実行・送信した")
 	}
 }
@@ -330,8 +331,8 @@ func TestRestAcceptAndDeliver(t *testing.T) {
 	if e.sink.auths[0] != "Bearer "+testToken {
 		t.Errorf("auth %q", e.sink.auths[0])
 	}
-	if fi := e.s(); len(fi.clicks) != 1 || fi.clicks[0] != [2]int{3, 4} {
-		t.Errorf("clicks %v", fi.clicks)
+	if fi := e.s(); len(fi.Clicks) != 1 || fi.Clicks[0] != [2]int{3, 4} {
+		t.Errorf("clicks %v", fi.Clicks)
 	}
 	// 失敗の結果：ok=false・error{code,message}。data は持たない
 	e.post(t, testToken, `{"id":"e1","tool":"click","arguments":{}}`)
@@ -389,7 +390,7 @@ func TestRestStartJobShape(t *testing.T) {
 }
 
 // slowInput は Click に 300 ms かかる入力（動いている最中の tool を作るため）。
-type slowInput struct{ fakeInput }
+type slowInput struct{ fake.Input }
 
 func (*slowInput) Click(x, y int) error { time.Sleep(300 * time.Millisecond); return nil }
 
@@ -497,7 +498,7 @@ func TestRestRetryThenSuccess(t *testing.T) {
 	if left := shotFiles(e.dir); len(left) != 0 {
 		t.Errorf("送れたのに保存した：%v", left)
 	}
-	if rs, err := newRestServer(orch.New(config.Default(), orch.Deps{}), config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}); err != nil ||
+	if rs, err := New(orch.New(config.Default(), orch.Deps{}), config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}, "test"); err != nil ||
 		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || restSendAttempts != 3 {
 		t.Errorf("既定のリトライ：%v %v", rs, err)
 	}
@@ -515,14 +516,12 @@ func TestRestUnreachableResultURL(t *testing.T) {
 }
 
 func TestRestNotifyStarted(t *testing.T) {
-	old := version
-	version = "9.8.7"
-	defer func() { version = old }()
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
+	e.rs.version = "9.8.7"
 	jst := time.FixedZone("JST", 9*3600)
 	e.rs.now = func() time.Time { return time.Date(2026, 12, 17, 12, 0, 0, 0, jst) }
-	e.rs.notifyStarted()
+	e.rs.NotifyStarted()
 	e.waitSink(t)
 	e.sink.mu.Lock()
 	defer e.sink.mu.Unlock()
@@ -546,7 +545,7 @@ func TestRestNotifyStartedFails(t *testing.T) {
 	e := newRestEnv(t, []string{"127.0.0.1"})
 	defer e.close()
 	e.sink.status = 503
-	e.rs.notifyStarted()
+	e.rs.NotifyStarted()
 	e.rs.wg.Wait()
 	if e.sink.hits != restSendAttempts {
 		t.Errorf("送った回数 %d", e.sink.hits)
@@ -555,12 +554,6 @@ func TestRestNotifyStartedFails(t *testing.T) {
 	defer e.lmu.Unlock()
 	if last := e.logs[len(e.logs)-1]; !strings.Contains(last, "捨てた") || !strings.Contains(last, "started") || !strings.Contains(last, "503") {
 		t.Errorf("log %q", last)
-	}
-}
-
-func TestVersionDefault(t *testing.T) {
-	if version != "dev" {
-		t.Errorf("ビルドで埋め込まないときは dev：%q", version)
 	}
 }
 
@@ -600,7 +593,7 @@ func TestRestAuthorizationForms(t *testing.T) {
 		}
 		wantErrBody(t, h, b, "permission_denied")
 	}
-	if e.sink.hits != 0 || e2.sink.hits != 0 || e.shooter.count() != 0 {
+	if e.sink.hits != 0 || e2.sink.hits != 0 || e.shooter.Count() != 0 {
 		t.Error("断ったのに実行・送信した")
 	}
 }
@@ -694,7 +687,7 @@ func TestRestArgumentsForm(t *testing.T) {
 		}
 		wantErrBody(t, "arguments "+a, b, "invalid_argument")
 	}
-	if e.sink.hits != hits || len(e.s().clicks) != 0 {
+	if e.sink.hits != hits || len(e.s().Clicks) != 0 {
 		t.Error("断ったのに実行・送信した")
 	}
 }
@@ -742,7 +735,7 @@ func TestRestArgumentBoundaries(t *testing.T) {
 			t.Errorf("%s %s：%+v", c.tool, c.args, g)
 		}
 	}
-	if len(e.s().clicks) != 0 || len(e.s().keys) != 0 {
+	if len(e.s().Clicks) != 0 || len(e.s().Keys) != 0 {
 		t.Error("引数が不正なのに入力を送った")
 	}
 }
@@ -761,7 +754,7 @@ func TestRestIntegerArgsAccepted(t *testing.T) {
 			t.Errorf("%s：%+v", a, g)
 		}
 	}
-	if got := e.s().clicks; len(got) != 2 || got[0] != [2]int{100, -200} || got[1] != [2]int{-1, 0} {
+	if got := e.s().Clicks; len(got) != 2 || got[0] != [2]int{100, -200} || got[1] != [2]int{-1, 0} {
 		t.Errorf("clicks=%v", got)
 	}
 }
