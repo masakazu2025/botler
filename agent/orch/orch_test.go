@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"botler/agent/config"
+	"botler/agent/fake"
 	"botler/agent/tools"
 )
 
@@ -29,13 +30,13 @@ func TestToolList(t *testing.T) {
 	if knownTool("nope") {
 		t.Error("知らない tool を知っていると言っている")
 	}
-	if r := (New(config.Default(), Deps{Input: &fakeInput{}})).CallTool("nope", nil); r.OK {
+	if r := (New(config.Default(), Deps{Input: &fake.Input{}})).CallTool("nope", nil); r.OK {
 		t.Error("知らない tool は失敗のはず")
 	}
 }
 
 func TestToolsCall(t *testing.T) {
-	f := &fakeInput{}
+	f := &fake.Input{}
 	s := New(config.Default(), Deps{Input: f})
 	r := []tools.Out{
 		s.CallTool("click", json.RawMessage(`{"x":10,"y":20}`)),
@@ -43,11 +44,11 @@ func TestToolsCall(t *testing.T) {
 		s.CallTool("press_key", json.RawMessage(`{"key":"Tab"}`)),
 		s.CallTool("click", json.RawMessage(`{"x":1}`)),
 	}
-	if len(f.clicks) != 1 || f.clicks[0] != [2]int{10, 20} {
-		t.Errorf("clicks=%v", f.clicks)
+	if len(f.Clicks) != 1 || f.Clicks[0] != [2]int{10, 20} {
+		t.Errorf("clicks=%v", f.Clicks)
 	}
-	if len(f.keys) != 1 || f.keys[0].Key != 'A' || len(f.keys[0].Mods) != 1 || f.keys[0].Mods[0] != 0x11 {
-		t.Errorf("keys=%v", f.keys)
+	if len(f.Keys) != 1 || f.Keys[0].Key != 'A' || len(f.Keys[0].Mods) != 1 || f.Keys[0].Mods[0] != 0x11 {
+		t.Errorf("keys=%v", f.Keys)
 	}
 	isErr := func(i int) bool { return !r[i].OK }
 	if isErr(0) || isErr(1) || !isErr(2) || !isErr(3) {
@@ -57,7 +58,7 @@ func TestToolsCall(t *testing.T) {
 
 // 引数の不正は invalid_argument、click・press_key の data は {}。
 func TestToolCodes(t *testing.T) {
-	s := New(config.Default(), Deps{Input: &fakeInput{}})
+	s := New(config.Default(), Deps{Input: &fake.Input{}})
 	for name, args := range map[string]string{
 		"click": `{"x":1}`, "press_key": `{"key":"Tab"}`, "focus_window": `{}`,
 		"exec_command": `{}`, "start_job": `{}`, "job_status": `{}`, "stop_job": `{}`, "nope": `{}`,

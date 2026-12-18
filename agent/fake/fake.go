@@ -1,4 +1,5 @@
-package orch
+// Package fake は、tools.Input と tools.Shooter の偽物。テストからだけ import する。
+package fake
 
 import (
 	"io"
@@ -8,17 +9,18 @@ import (
 	"botler/agent/tools"
 )
 
-type fakeInput struct {
-	clicks [][2]int
-	keys   []tools.KeyCombo
-	focus  []tools.FocusQuery
-	err    error // 次の呼び出しで返すエラー
+// Input は呼ばれた内容を覚えるだけの入力。
+type Input struct {
+	Clicks [][2]int
+	Keys   []tools.KeyCombo
+	Focus  []tools.FocusQuery
+	Err    error // 次の呼び出しで返すエラー
 }
 
-func (f *fakeInput) FocusWindow(q tools.FocusQuery) (tools.FocusResult, error) {
-	f.focus = append(f.focus, q)
-	if f.err != nil {
-		return tools.FocusResult{}, f.err
+func (f *Input) FocusWindow(q tools.FocusQuery) (tools.FocusResult, error) {
+	f.Focus = append(f.Focus, q)
+	if f.Err != nil {
+		return tools.FocusResult{}, f.Err
 	}
 	t := "T"
 	if q.Title != nil {
@@ -27,43 +29,43 @@ func (f *fakeInput) FocusWindow(q tools.FocusQuery) (tools.FocusResult, error) {
 	return tools.FocusResult{Title: t, PID: 42, Process: "a.exe"}, nil
 }
 
-func (f *fakeInput) Click(x, y int) error {
-	if f.err != nil {
-		return f.err
+func (f *Input) Click(x, y int) error {
+	if f.Err != nil {
+		return f.Err
 	}
-	f.clicks = append(f.clicks, [2]int{x, y})
+	f.Clicks = append(f.Clicks, [2]int{x, y})
 	return nil
 }
-func (f *fakeInput) PressKey(k tools.KeyCombo) error {
-	if f.err != nil {
-		return f.err
+func (f *Input) PressKey(k tools.KeyCombo) error {
+	if f.Err != nil {
+		return f.Err
 	}
-	f.keys = append(f.keys, k)
+	f.Keys = append(f.Keys, k)
 	return nil
 }
 
-// fakeShooter は小さなデータを返すだけの撮り手。
-type fakeShooter struct {
+// Shooter は小さなデータを返すだけの撮り手。
+type Shooter struct {
 	mu    sync.Mutex
 	n     int
-	delay time.Duration // 撮る（Grab）のにかかる時間
+	Delay time.Duration // 撮る（Grab）のにかかる時間
 }
 
-func (f *fakeShooter) count() int {
+func (f *Shooter) Count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.n
 }
 
-func (f *fakeShooter) Grab() (*tools.Shot, error) {
+func (f *Shooter) Grab() (*tools.Shot, error) {
 	f.mu.Lock()
 	f.n++
 	f.mu.Unlock()
-	time.Sleep(f.delay)
+	time.Sleep(f.Delay)
 	return &tools.Shot{W: 4, H: 3, Pix: make([]byte, 48)}, nil
 }
 
-func (f *fakeShooter) Encode(raw *tools.Shot, w io.Writer) error {
-	_, err := w.Write([]byte("png"))
-	return err
+func (f *Shooter) Encode(raw *tools.Shot, w io.Writer) error {
+	_, Err := w.Write([]byte("png"))
+	return Err
 }

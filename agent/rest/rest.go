@@ -1,4 +1,4 @@
-package main
+package rest
 
 import (
 	"bytes"
@@ -31,8 +31,9 @@ const (
 	restSendAttempts = 3
 )
 
-type restServer struct {
+type Handler struct {
 	s         *orch.Orch
+	version   string
 	token     [sha256.Size]byte
 	allow     []*net.IPNet
 	resultURL string
@@ -47,13 +48,15 @@ type restServer struct {
 	wg      sync.WaitGroup // 実行・送信中のもの（テストが待つ）
 }
 
-func newRestServer(s *orch.Orch, rc config.Rest) (*restServer, error) {
+// New は REST の受け口を作る。version は started と結果の agent.version に載せる。
+func New(s *orch.Orch, rc config.Rest, version string) (*Handler, error) {
 	if probs := rc.Validate(); len(probs) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
 	nets, _ := config.ParseAllow(rc.Allow)
-	return &restServer{
+	return &Handler{
 		s:         s,
+		version:   version,
 		token:     sha256.Sum256([]byte(rc.Token)),
 		rawToken:  rc.Token,
 		allow:     nets,
@@ -68,8 +71,8 @@ func newRestServer(s *orch.Orch, rc config.Rest) (*restServer, error) {
 	}, nil
 }
 
-// httpServer は時間切れを付けた http.Server。
-func (r *restServer) httpServer(addr string) *http.Server {
+// HTTPServer は時間切れを付けた http.Server。
+func (r *Handler) HTTPServer(addr string) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           r,
@@ -81,7 +84,7 @@ func (r *restServer) httpServer(addr string) *http.Server {
 	}
 }
 
-func (r *restServer) allowed(remote string) bool {
+func (r *Handler) allowed(remote string) bool {
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
 		host = remote
@@ -98,7 +101,7 @@ func (r *restServer) allowed(remote string) bool {
 	return false
 }
 
-func (r *restServer) tokenOK(h string) bool {
+func (r *Handler) tokenOK(h string) bool {
 	const pre = "Bearer "
 	if len(h) < len(pre) || !strings.EqualFold(h[:len(pre)], pre) {
 		return false
@@ -118,7 +121,7 @@ func restErr(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]interface{}{"error": map[string]string{"code": code, "message": msg}})
 }
 
-func (r *restServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+func (r *Handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !r.allowed(req.RemoteAddr) {
 		r.logf("断った（IP が allow にない）：%s %s %s", req.RemoteAddr, req.Method, req.URL.Path)
 		restErr(w, http.StatusForbidden, "permission_denied", "送信元 IP が allow にない")
@@ -165,7 +168,7 @@ func knownTool(name string) bool {
 	return false
 }
 
-func (r *restServer) handleCommand(w http.ResponseWriter, req *http.Request) {
+func (r *Handler) handleCommand(w http.ResponseWriter, req *http.Request) {
 	body, err := ioutil.ReadAll(http.MaxBytesReader(w, req.Body, restMaxBodyBytes))
 	if err != nil {
 		r.logf("断った（本文が読めない・大きすぎる）：%s", req.RemoteAddr)
@@ -265,7 +268,7 @@ func toBody(o tools.Out, id, tool string) resultBody {
 	return b
 }
 
-func (r *restServer) run(id, tool string, args []byte) {
+func (r *Handler) run(id, tool string, args []byte) {
 	defer r.wg.Done()
 	out := r.s.CallTool(tool, args)
 	r.mu.Lock()
@@ -276,9 +279,9 @@ func (r *restServer) run(id, tool string, args []byte) {
 	r.deliver(id, "result", body, out.PNG, out.TakenAt)
 }
 
-// notifyStarted は起動通知（type: started）を裏で 1 回送る。命令の受け付けは待たせない。
+// NotifyStarted は起動通知（type: started）を裏で 1 回送る。命令の受け付けは待たせない。
 // 送り方は結果と同じ（deliver）。届かなくても Agent は動き続ける。
-func (r *restServer) notifyStarted() {
+func (r *Handler) NotifyStarted() {
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -288,13 +291,13 @@ func (r *restServer) notifyStarted() {
 
 // deliver は envelope を result_url に JSON 1 つで POST する。body は started のとき nil。
 // 2xx でなければ間をあけて送り直す。全部だめなら結果は捨て、画像（png）をキャプチャ時刻の名前で shots に書き、stderr に 1 行出す。
-func (r *restServer) deliver(label, typ string, body interface{}, png []byte, takenAt time.Time) {
+func (r *Handler) deliver(label, typ string, body interface{}, png []byte, takenAt time.Time) {
 	var last string
 	for i := 0; i < restSendAttempts; i++ {
 		if i > 0 {
 			time.Sleep(r.retryWait[i-1])
 		}
-		env := envelope{Type: typ, SentAt: r.now().Format(tools.TimeLayoutMs), Agent: agentInfo{Version: version}, Body: body}
+		env := envelope{Type: typ, SentAt: r.now().Format(tools.TimeLayoutMs), Agent: agentInfo{Version: r.version}, Body: body}
 		buf, err := json.Marshal(env)
 		if err != nil {
 			last = err.Error()
