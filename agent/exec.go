@@ -1,17 +1,20 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf16"
+	"time"
 	"unicode/utf8"
 
 	"botler/agent/config"
+	"botler/agent/win"
 )
 
-const minTimeoutSec = 1
+const (
+	minTimeoutSec = 1
+	afterKillWait = 3 * time.Second // 止めたあと、終わるのを待つ長さ
+)
 
 // execArgs は exec_command の検査済みの引数。
 type execArgs struct {
@@ -23,16 +26,10 @@ type execArgs struct {
 
 // execResult は走らせた結果。
 type execResult struct {
-	stdout, stderr capOut // 上限で切ったあと、デコード前
+	stdout, stderr win.Output // 上限で切ったあと、デコード前
 	exitCode       int
 	timedOut       bool
 	maxOutput      int
-}
-
-// capOut は上限を超えた出力の先頭と末尾。omitted は間で省いたバイト数。
-type capOut struct {
-	head, tail []byte
-	omitted    int64
 }
 
 // execLimits は exec_command 系の引数の範囲と初期値。
@@ -97,20 +94,6 @@ func parseExecArgsWith(raw json.RawMessage, lim execLimits) (execArgs, error) {
 	return r, nil
 }
 
-// powershellScript は、出力を UTF-8 にしてから command を走らせる台本。
-// -EncodedCommand（UTF-16LE の base64）で渡すので、引用符は崩れない。
-// 設定と command は別の行にする（Get-Item などのエラーの表示に設定の行が混ざらない）。
-// command を & { } で包めば Write-Error でも混ざらないが、exit code が 0 になってしまうので包まない。
-func powershellScript(command string) string {
-	s := "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n$OutputEncoding=[Text.Encoding]::UTF8\n$ProgressPreference='SilentlyContinue'\n" + command
-	u := utf16.Encode([]rune(s))
-	b := make([]byte, 0, len(u)*2)
-	for _, c := range u {
-		b = append(b, byte(c), byte(c>>8))
-	}
-	return base64.StdEncoding.EncodeToString(b)
-}
-
 // decodeOutput は子プロセスの出力を UTF-8 にする。すでに正しい UTF-8 ならそのまま。
 // そうでなければ OEM コードページ（日本語 Windows では CP932）として直す。
 // oem は OEM コードページから UTF-8 への変換（Windows の API を使う）。
@@ -140,19 +123,19 @@ func decodeOutput(b []byte, cutStart, cutEnd bool, oem func([]byte) string) stri
 }
 
 // decodeCap は先頭と末尾を別々に直し、省いたところに印を入れてつなぐ。
-func decodeCap(c capOut, oem func([]byte) string) string {
+func decodeCap(c win.Output, oem func([]byte) string) string {
 	return decodeCapLive(c, false, oem)
 }
 
 // decodeCapLive は、まだ出力が増えている途中なら live を true にする。
 // 末尾の欠けた文字（次の読みで続きが来る）を落とし、文字化けさせない。
-func decodeCapLive(c capOut, live bool, oem func([]byte) string) string {
-	if c.omitted == 0 {
-		return decodeOutput(c.head, false, live, oem)
+func decodeCapLive(c win.Output, live bool, oem func([]byte) string) string {
+	if c.Omitted == 0 {
+		return decodeOutput(c.Head, false, live, oem)
 	}
-	return decodeOutput(c.head, false, true, oem) +
-		fmt.Sprintf("\n...（間の %d バイトを省いた）...\n", c.omitted) +
-		decodeOutput(c.tail, true, live, oem)
+	return decodeOutput(c.Head, false, true, oem) +
+		fmt.Sprintf("\n...（間の %d バイトを省いた）...\n", c.Omitted) +
+		decodeOutput(c.Tail, true, live, oem)
 }
 
 // execOutData は出力の 4 項目（stdout・stderr と、省いたバイト数）。
@@ -160,8 +143,8 @@ func execOutData(r execResult, oem func([]byte) string) map[string]interface{} {
 	return map[string]interface{}{
 		"stdout":               decodeCap(r.stdout, oem),
 		"stderr":               decodeCap(r.stderr, oem),
-		"stdout_omitted_bytes": r.stdout.omitted,
-		"stderr_omitted_bytes": r.stderr.omitted,
+		"stdout_omitted_bytes": r.stdout.Omitted,
+		"stderr_omitted_bytes": r.stderr.Omitted,
 	}
 }
 
@@ -170,4 +153,54 @@ func execData(r execResult, oem func([]byte) string) map[string]interface{} {
 	d := execOutData(r, oem)
 	d["exit_code"] = r.exitCode
 	return d
+}
+
+// runCommand は a を走らせる。起動できなかったときだけ err を返す。
+func runCommand(a execArgs) (execResult, error) {
+	var res execResult
+	p, err := win.Spawn(a.shell, a.command, a.maxOutput, false)
+	if err != nil {
+		return res, err
+	}
+	timer := time.NewTimer(time.Duration(a.timeoutSec) * time.Second)
+	defer timer.Stop()
+	var werr error
+	select {
+	case werr = <-p.Waited():
+	case <-timer.C:
+		res.timedOut = true
+		p.Kill()
+		select {
+		case werr = <-p.Waited():
+		case <-time.After(afterKillWait):
+		}
+	}
+	p.Finish()
+
+	res.stdout, res.stderr, res.maxOutput = p.Stdout(), p.Stderr(), a.maxOutput
+	if !res.timedOut {
+		code, err := win.ExitCode(werr)
+		if err != nil {
+			return res, err
+		}
+		res.exitCode = code
+	}
+	return res, nil
+}
+
+func (s *server) execCommand(args []byte) toolOut {
+	a, err := parseExecArgsWith(args, execCommandLimits(s.cfg.ExecCommand))
+	if err != nil {
+		return toolInvalid(err.Error())
+	}
+	res, err := runCommand(a)
+	if err != nil {
+		return toolInternal("exec_command に失敗：" + err.Error())
+	}
+	if res.timedOut {
+		out := toolFail(codeDeadlineExceeded, fmt.Sprintf("%d 秒でタイムアウト。プロセスを終了した", a.timeoutSec))
+		out.errData = execOutData(res, win.OEMToUTF8)
+		return out
+	}
+	return toolOK(execData(res, win.OEMToUTF8))
 }

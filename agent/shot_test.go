@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"botler/agent/config"
+	"botler/agent/win"
 	"time"
 )
 
@@ -24,15 +25,15 @@ func (f *fakeShooter) count() int {
 	return f.n
 }
 
-func (f *fakeShooter) Grab() (*rawShot, error) {
+func (f *fakeShooter) Grab() (*win.Shot, error) {
 	f.mu.Lock()
 	f.n++
 	f.mu.Unlock()
 	time.Sleep(f.delay)
-	return &rawShot{w: 4, h: 3, pix: make([]byte, 48)}, nil
+	return &win.Shot{W: 4, H: 3, Pix: make([]byte, 48)}, nil
 }
 
-func (f *fakeShooter) Encode(raw *rawShot, w io.Writer) error {
+func (f *fakeShooter) Encode(raw *win.Shot, w io.Writer) error {
 	_, err := w.Write([]byte("png"))
 	return err
 }

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"botler/agent/config"
-	"unsafe"
+	"botler/agent/win"
 )
 
 type fakeInput struct {
@@ -137,25 +137,15 @@ func TestParseKey(t *testing.T) {
 	}
 }
 
-func TestInputSize(t *testing.T) {
-	want := uintptr(28)
-	if unsafe.Sizeof(uintptr(0)) == 8 {
-		want = 40
-	}
-	if unsafe.Sizeof(mouseInput{}) != want || unsafe.Sizeof(keyInput{}) != want {
-		t.Errorf("INPUT の大きさ：mouse=%d key=%d want=%d", unsafe.Sizeof(mouseInput{}), unsafe.Sizeof(keyInput{}), want)
-	}
-}
-
 func sp(s string) *string { return &s }
 func ip(n int) *int       { return &n }
 
 func TestMatchWindows(t *testing.T) {
-	wins := []winInfo{{1, "メモ帳 - a.txt", 10, "notepad.exe"}, {2, "Notepad++ - b", 11, "npp.exe"}, {3, "Calc", 12, "calc.exe"}, {4, "NOTES", 13, "Notepad.EXE"}}
-	if m := matchWindows(wins, focusQuery{Title: sp("notepad")}); len(m) != 1 || m[0].hwnd != 2 {
+	wins := []win.Window{{HWND: 1, Title: "メモ帳 - a.txt", PID: 10, Process: "notepad.exe"}, {HWND: 2, Title: "Notepad++ - b", PID: 11, Process: "npp.exe"}, {HWND: 3, Title: "Calc", PID: 12, Process: "calc.exe"}, {HWND: 4, Title: "NOTES", PID: 13, Process: "Notepad.EXE"}}
+	if m := matchWindows(wins, focusQuery{Title: sp("notepad")}); len(m) != 1 || m[0].HWND != 2 {
 		t.Errorf("notepad: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{Title: sp("メモ")}); len(m) != 1 || m[0].hwnd != 1 {
+	if m := matchWindows(wins, focusQuery{Title: sp("メモ")}); len(m) != 1 || m[0].HWND != 1 {
 		t.Errorf("メモ: %v", m)
 	}
 	if m := matchWindows(wins, focusQuery{Title: sp("NOTE")}); len(m) != 2 {
@@ -171,11 +161,11 @@ func TestMatchWindows(t *testing.T) {
 	if m := matchWindows(wins, focusQuery{Process: sp("notepad")}); len(m) != 0 {
 		t.Errorf("process は完全一致: %v", m)
 	}
-	if m := matchWindows(wins, focusQuery{PID: ip(12)}); len(m) != 1 || m[0].hwnd != 3 {
+	if m := matchWindows(wins, focusQuery{PID: ip(12)}); len(m) != 1 || m[0].HWND != 3 {
 		t.Errorf("pid: %v", m)
 	}
 	// AND
-	if m := matchWindows(wins, focusQuery{Title: sp("note"), Process: sp("notepad.exe")}); len(m) != 1 || m[0].hwnd != 4 {
+	if m := matchWindows(wins, focusQuery{Title: sp("note"), Process: sp("notepad.exe")}); len(m) != 1 || m[0].HWND != 4 {
 		t.Errorf("title+process: %v", m)
 	}
 	if m := matchWindows(wins, focusQuery{Title: sp("note"), PID: ip(12)}); len(m) != 0 {
@@ -184,14 +174,14 @@ func TestMatchWindows(t *testing.T) {
 }
 
 func TestPickWindow(t *testing.T) {
-	wins := []winInfo{{1, "Notepad - a", 10, "notepad.exe"}, {2, "Notepad - b", 11, "notepad.exe"}, {3, "Calc", 12, "calc.exe"}}
+	wins := []win.Window{{HWND: 1, Title: "Notepad - a", PID: 10, Process: "notepad.exe"}, {HWND: 2, Title: "Notepad - b", PID: 11, Process: "notepad.exe"}, {HWND: 3, Title: "Calc", PID: 12, Process: "calc.exe"}}
 	code := func(err error) string {
 		if ce, ok := err.(*codedError); ok {
 			return ce.code
 		}
 		return ""
 	}
-	if w, err := pickWindow(wins, focusQuery{Title: sp("calc")}); err != nil || w.hwnd != 3 {
+	if w, err := pickWindow(wins, focusQuery{Title: sp("calc")}); err != nil || w.HWND != 3 {
 		t.Errorf("calc: %v %v", w, err)
 	}
 	if _, err := pickWindow(wins, focusQuery{Title: sp("zzz")}); code(err) != codeNotFound {
@@ -202,7 +192,7 @@ func TestPickWindow(t *testing.T) {
 		t.Errorf("notepad: %v", err)
 	}
 	// 親とダイアログの両方が一致するとき、pid で絞れる
-	if w, err := pickWindow(wins, focusQuery{Title: sp("notepad"), PID: ip(11)}); err != nil || w.hwnd != 2 {
+	if w, err := pickWindow(wins, focusQuery{Title: sp("notepad"), PID: ip(11)}); err != nil || w.HWND != 2 {
 		t.Errorf("pid で絞る: %v %v", w, err)
 	}
 	for name, q := range map[string]focusQuery{
@@ -261,7 +251,7 @@ func TestToolErrorCodes(t *testing.T) {
 }
 
 func TestRectContains(t *testing.T) {
-	r := rect{left: -1920, top: 0, width: 3840, height: 1080} // 左にもう 1 枚ある
+	r := win.Rect{Left: -1920, Top: 0, Width: 3840, Height: 1080} // 左にもう 1 枚ある
 	for _, c := range []struct {
 		x, y int
 		in   bool
@@ -269,7 +259,7 @@ func TestRectContains(t *testing.T) {
 		{0, 0, true}, {-1920, 0, true}, {-1, 500, true}, {1919, 1079, true},
 		{1920, 0, false}, {-1921, 0, false}, {0, 1080, false}, {0, -1, false},
 	} {
-		if got := r.contains(c.x, c.y); got != c.in {
+		if got := rectContains(r, c.x, c.y); got != c.in {
 			t.Errorf("(%d,%d)=%v", c.x, c.y, got)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"botler/agent/config"
+	"botler/agent/win"
 )
 
 const (
@@ -36,7 +37,7 @@ var jobKinds = map[string]func(s *server, args json.RawMessage) (jobStarter, err
 			return nil, err
 		}
 		return func(id int) (jobProc, int, error) {
-			p, err := spawn(a, true)
+			p, err := win.Spawn(a.shell, a.command, a.maxOutput, true)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -56,9 +57,11 @@ type jobProc interface {
 }
 
 // execProc は子プロセスの job。
-type execProc struct{ *spawned }
+type execProc struct{ *win.Proc }
 
-func (e *execProc) waitCh() <-chan error { return e.waited }
+func (e *execProc) waitCh() <-chan error { return e.Waited() }
+func (e *execProc) kill()                { e.Kill() }
+func (e *execProc) finish()              { e.Finish() }
 
 func jobKindNames() string {
 	var n []string
@@ -114,8 +117,8 @@ func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, err
 		return 0, err
 	}
 	j := &job{id: id, state: jobStateRunning, p: p, done: make(chan struct{})}
-	if ep, ok := p.(*execProc); ok && ep.so != nil {
-		j.maxOutput = ep.so.max
+	if ep, ok := p.(*execProc); ok && ep.Proc != nil {
+		j.maxOutput = ep.MaxOutput()
 	}
 	m.mu.Lock()
 	if m.jobs == nil {
@@ -166,7 +169,7 @@ func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
 		j.state = jobStateExited
 		if ec, ok := p.(interface{ exitCode() int }); ok {
 			j.exitCode, j.hasExit = ec.exitCode(), true
-		} else if code, err := exitCodeOf(werr); err == nil {
+		} else if code, err := win.ExitCode(werr); err == nil {
 			j.exitCode, j.hasExit = code, true
 		}
 	}
@@ -236,13 +239,13 @@ func (s *server) jobStatus(args json.RawMessage) toolOut {
 	}
 	ep := j.p.(*execProc)
 	// 出力を先に取り、そのあとで state を読む。state が終わっていれば、取った出力は最後まで入っている
-	stdout, stderr := ep.so.snapshot(), ep.se.snapshot()
+	stdout, stderr := ep.Stdout(), ep.Stderr()
 	j.mu.Lock()
 	state, code, hasExit := j.state, j.exitCode, j.hasExit
 	j.mu.Unlock()
 	live := state == jobStateRunning
 	if !live {
-		stdout, stderr = ep.so.snapshot(), ep.se.snapshot()
+		stdout, stderr = ep.Stdout(), ep.Stderr()
 	}
 	var exit interface{} // exited のときだけ整数。それ以外は null
 	if hasExit {
@@ -253,10 +256,10 @@ func (s *server) jobStatus(args json.RawMessage) toolOut {
 		"kind":                 execCommandKindKey,
 		"state":                state,
 		"exit_code":            exit,
-		"stdout":               decodeCapLive(stdout, live, oemToUTF8),
-		"stderr":               decodeCapLive(stderr, live, oemToUTF8),
-		"stdout_omitted_bytes": stdout.omitted,
-		"stderr_omitted_bytes": stderr.omitted,
+		"stdout":               decodeCapLive(stdout, live, win.OEMToUTF8),
+		"stderr":               decodeCapLive(stderr, live, win.OEMToUTF8),
+		"stdout_omitted_bytes": stdout.Omitted,
+		"stderr_omitted_bytes": stderr.Omitted,
 	})
 }
 

@@ -9,7 +9,6 @@ import (
 
 	"botler/agent/config"
 	"time"
-	"unsafe"
 )
 
 // toolText は結果を、確かめやすい行の形にする（key: value の行と、--- stdout --- などの区切り）。
@@ -434,35 +433,3 @@ func TestJobLimitFreedWhenBodyExits(t *testing.T) {
 	}
 	waitState(t, s, id4, "exited")
 }
-
-// start_job の Job Object には KILL_ON_JOB_CLOSE が付き、exec_command のものには付かない。
-func TestKillOnJobCloseFlag(t *testing.T) {
-	flags := func(killOnClose bool) uint32 {
-		p, err := spawn(execArgs{command: "ping -n 20 127.0.0.1", shell: "cmd", timeoutSec: 30, maxOutput: 1024}, killOnClose)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { p.kill(); <-p.waited; p.finish() }()
-		if p.job == 0 {
-			t.Fatal("Job Object に入っていない")
-		}
-		buf := make([]byte, 144)
-		r, _, _ := procQueryInformationJob.Call(p.job, jobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
-		if r == 0 {
-			// 32 ビットは 112 バイト
-			r, _, _ = procQueryInformationJob.Call(p.job, jobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&buf[0])), 112, 0)
-		}
-		if r == 0 {
-			t.Fatal("QueryInformationJobObject に失敗")
-		}
-		return uint32(buf[16]) | uint32(buf[17])<<8 | uint32(buf[18])<<16 | uint32(buf[19])<<24
-	}
-	if f := flags(true); f&jobObjectLimitKillOnJobClose == 0 {
-		t.Errorf("start_job 用には KILL_ON_JOB_CLOSE が付くはず：0x%x", f)
-	}
-	if f := flags(false); f&jobObjectLimitKillOnJobClose != 0 {
-		t.Errorf("exec_command 用には付けないはず：0x%x", f)
-	}
-}
-
-var procQueryInformationJob = kernel32.NewProc("QueryInformationJobObject")

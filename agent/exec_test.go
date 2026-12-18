@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"botler/agent/config"
+	"botler/agent/win"
 	"time"
 )
 
@@ -51,35 +52,11 @@ func TestDecodeOutput(t *testing.T) {
 	}
 }
 
-func TestCapBuf(t *testing.T) {
-	feed := func(max int, chunks ...string) capOut {
-		c := &capBuf{max: max}
-		for _, s := range chunks {
-			c.add([]byte(s))
-		}
-		return c.snapshot()
-	}
-	if o := feed(0, "abc", "def"); string(o.head) != "abcdef" || o.omitted != 0 {
-		t.Errorf("0 は上限なし：%+v", o)
-	}
-	if o := feed(10, "abc", "def"); string(o.head)+string(o.tail) != "abcdef" || o.omitted != 0 {
-		t.Errorf("上限内：%+v", o)
-	}
-	o := feed(6, "0123", "4567", "89")
-	if string(o.head) != "012" || string(o.tail) != "789" || o.omitted != 4 {
-		t.Errorf("先頭と末尾：%q %q %d", o.head, o.tail, o.omitted)
-	}
-	o = feed(6, "0123456789")
-	if string(o.head) != "012" || string(o.tail) != "789" || o.omitted != 4 {
-		t.Errorf("1 回で来ても同じ：%q %q %d", o.head, o.tail, o.omitted)
-	}
-}
-
 func TestDecodeCapMultibyte(t *testing.T) {
 	oem := func(b []byte) string { return "OEM" }
-	c := &capBuf{max: 8}
-	c.add([]byte("あいうえおかきく")) // 24 バイト。先頭 4・末尾 4 は文字の途中で切れる
-	got := decodeCap(c.snapshot(), oem)
+	// win の capBuf（上限 8）が 24 バイトから残す先頭 4・末尾 4 バイト。どちらも文字の途中で切れる
+	all := []byte("あいうえおかきく")
+	got := decodeCap(win.Output{Head: all[:4], Tail: all[20:], Omitted: 16}, oem)
 	if !strings.HasPrefix(got, "あ\n") || !strings.HasSuffix(got, "\nく") || strings.Contains(got, "OEM") {
 		t.Errorf("境目の文字：%q", got)
 	}

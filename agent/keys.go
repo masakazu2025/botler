@@ -245,11 +245,3 @@ func sendCombo(k keyCombo, send func(vk uint16, up bool) error) error {
 	}
 	return first
 }
-
-// rect は座標の範囲（左上と大きさ）。
-type rect struct{ left, top, width, height int }
-
-// contains は (x, y) が範囲の中か。負の座標も、範囲に入っていれば true。
-func (r rect) contains(x, y int) bool {
-	return x >= r.left && x < r.left+r.width && y >= r.top && y < r.top+r.height
-}
