@@ -78,5 +78,6 @@ README・architecture・api・mcp・config・`LIMITS.md` に効く。人も Clau
 
 ## LIMITS.md
 
-- 各行の末に、あるものを付ける。理由の ADR があれば ADR へのリンク、直す作業があれば issue 番号（#N）、両方あれば両方
+- 各行の末に、あるものを付ける。理由の ADR があれば ADR へのリンク、issue があれば issue 番号（#N）、両方あれば両方
+- issue 番号は、その制限が分かった issue（仮説・調べた作業）か、直す作業の issue。分かった issue はクローズ済みでも残す。直す作業の issue を作ったら、その番号を足す
 - `docs/LIMITS.md` から ADR へのリンクは、システム全体の ADR なら `adr/NNNN-題名.md`、部品の ADR なら `../<対象>/docs/adr/NNNN-題名.md` と書く

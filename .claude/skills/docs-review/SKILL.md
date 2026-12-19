@@ -25,7 +25,7 @@ description: リリースの前などに、ドキュメントが置き場所・�
    - README：ビルドとテストのコマンドを実際に回して通るか。README にディレクトリ構成・レイヤー構成を書いていないか
 4. 制限事項
    - `LIMITS.md` の各行に、ADR へのリンクか issue 番号（#N）があるか
-   - 付いている issue がクローズ済みなら、その行が残っていないか（`gh issue view <N> --json state`）
+   - 付いている直す作業の issue がクローズ済みなら、その行が残っていないか（`gh issue view <N> --json state`）。その制限が分かった issue（仮説・調べた作業）は、クローズ済みでも指摘しない
    - README・api・mcp の制限事項に「なぜ」を書いていないか（ADR へのリンクにする）
 5. ADR：前回のレビューから足された・変わった ADR だけを見る。前に見た ADR は直さない決まりなので、見直さない
    - 範囲：`git describe --tags --match 'docs-review/*' --abbrev=0` で前回のレビューのタグを出し、`git diff --name-only <タグ>..HEAD -- docs/adr '*/docs/adr'` で足された・変わった ADR を出す。タグがなければ、全部を見る
