@@ -2,7 +2,7 @@
 
 Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果の送信先 URL（`result_url`）へ POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
 
-接続先・トークンの設定は [設定リファレンス](../config.md)を参照。
+接続先・トークンなどの設定は [設定リファレンス](../config.md)を参照。
 
 ## 認証
 
