@@ -39,7 +39,24 @@ cd /d %GOPATH%\src\botler\agent
 set GOOS=windows
 set GOARCH=386
 set CGO_ENABLED=0
-go build -o botler-agent.exe .
+go build -ldflags "-X main.version=<バージョン>" -o botler-agent.exe .
+```
+
+- `-ldflags` は、結果の `agent.version` に載るバージョンを埋める。省くと `dev` になる
+
+## リリース
+
+GitHub Releases に、タグごとに exe を置く。β版のあいだは pre-release にする。
+
+- タグ：`agent/v<バージョン>`（例：`agent/v0.1.0-beta.1`）。main のコミットに打つ
+- バージョン：タグから `agent/v` を除いたもの（例：`0.1.0-beta.1`）
+
+1. main のコミットにタグを打ち、push する
+2. タグのコミットを別のフォルダーに出す（`git worktree add <フォルダー> agent/v<バージョン>`）。そのフォルダーで「ビルド」の手順を回し、`-ldflags` でバージョンを埋める
+3. exe と設定の例を置いて、pre-release を作る
+
+```
+gh release create agent/v<バージョン> --prerelease --title "Agent <バージョン>" botler-agent.exe agent/botler.example.json agent/botler.rest.example.json
 ```
 
 ## テスト

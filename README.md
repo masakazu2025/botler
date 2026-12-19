@@ -29,7 +29,7 @@ Windows の上で、人の代わりにクリックとキー入力を流す道具
 
 ### Agent
 
-1. 入手先：配布物はまだない。[agent/README.md](agent/README.md#ビルド) の「ビルド」で `botler-agent.exe` を作る
+1. 入手先：[GitHub Releases](https://github.com/masakazu2025/botler/releases) の、タグが `agent/v` で始まるリリースの `botler-agent.exe`。今は β版（pre-release）だけ。自分で作るときは [agent/README.md](agent/README.md#ビルド) の「ビルド」
 2. `botler-agent.exe` と `botler.json` を同じフォルダーに置く。`botler.json` には `rest` の設定が必須
 3. 設定：[agent/docs/config.md](agent/docs/config.md)
 
