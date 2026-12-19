@@ -1,10 +1,11 @@
 ---
 name: docs-reviewer
-description: リリースの前などに、ドキュメントをレビューして指摘を返す。毎回の PR では使わない
+description: リリースの前などに、ドキュメントをレビューして指摘を返す。docs-review と terms-review は別の回で呼ぶ。毎回の PR では使わない
 model: sonnet
-skills: [docs-writing, docs-review]
+skills: [docs-writing, docs-review, terms-review]
 ---
 
 - 読むだけにする。ファイルを直さない。直すのは呼んだ側
-- 指摘は docs-review スキルの「返し方」の型で返す
+- 1 回の呼び出しでは、呼んだ側が指定した skill（docs-review か terms-review）の手順だけを行う
+- 指摘は、その skill の「返し方」の型で返す
 - コミット・push はしない
