@@ -16,6 +16,6 @@ Agent は HTTP の REST で命令を受け、すぐ `202` を返す。結果は�
 
 - MCP の 9 つの tool が、同じ結果のまま REST で動いた（#28）
 - 時間のかかる命令でも、Server のリクエストが待たされない
-- Server の結果受信エンドポイントは、chunked の multipart を読める必要がある
+- Server の結果受信エンドポイントは、JSON 1 つの本文（画像は base64）を受ける
 - 守りは、設定がそろわなければポートを開かない・相手の IP の一覧・トークンの三重にする
 - 形は Agent の [API リファレンス](../../agent/docs/api/README.md) にある
