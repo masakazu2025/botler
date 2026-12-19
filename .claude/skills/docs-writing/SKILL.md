@@ -59,7 +59,7 @@ README・architecture・api・mcp・config・`LIMITS.md` に効く。人も Clau
 - 制限事項は、次のどれか 1 か所に書く。`architecture.md` には書かない
   - 画面を使う人から見える振る舞いに出るもの：`docs/LIMITS.md` に振る舞いの言葉で書く
   - 1 つのエンドポイント（tool）だけにかかるもの：api・mcp のそのページの「制限事項」
-  - 部品全体にかかるもの：`<対象>/README.md` の「制限事項」
+  - コンポーネント全体にかかるもの：`<対象>/README.md` の「制限事項」
 - どこでも「何が制限されるか」だけを書き、「なぜ」は ADR へリンクする
 
 ## 技術スタック
@@ -70,8 +70,8 @@ README・architecture・api・mcp・config・`LIMITS.md` に効く。人も Clau
 
 ## ADR
 
-- 部品の中で閉じる判断は `<対象>/docs/adr/`、またがる判断は `docs/adr/` に置く
-- `<対象>/README.md` から ADR へのリンクは、部品の ADR なら `docs/adr/NNNN-題名.md`、システム全体の ADR なら `../docs/adr/NNNN-題名.md` と書く
+- コンポーネントの中で閉じる判断は `<対象>/docs/adr/`、またがる判断は `docs/adr/` に置く
+- `<対象>/README.md` から ADR へのリンクは、コンポーネントの ADR なら `docs/adr/NNNN-題名.md`、システム全体の ADR なら `../docs/adr/NNNN-題名.md` と書く
 - ファイル名は `0001-短い題名.md`。番号は、置くフォルダーの中で通しにする
 - 項目は、ステータス（提案・承認・置き換え済み）・日付・関連する issue・コンテキスト・決定・結果
 - docs-review のタグ（`docs-review/yyyymmdd`）を打ったあとは、ステータスのほかは直さない。タグの前に直してよいのは、見出し・言葉と書き写しの誤りだけにする
@@ -81,4 +81,4 @@ README・architecture・api・mcp・config・`LIMITS.md` に効く。人も Clau
 
 - 各行の末に、あるものを付ける。理由の ADR があれば ADR へのリンク、issue があれば issue 番号（#N）、両方あれば両方
 - issue 番号は、その制限が分かった issue（仮説・調べた作業）か、直す作業の issue。分かった issue はクローズ済みでも残す。直す作業の issue を作ったら、その番号を足す
-- `docs/LIMITS.md` から ADR へのリンクは、システム全体の ADR なら `adr/NNNN-題名.md`、部品の ADR なら `../<対象>/docs/adr/NNNN-題名.md` と書く
+- `docs/LIMITS.md` から ADR へのリンクは、システム全体の ADR なら `adr/NNNN-題名.md`、コンポーネントの ADR なら `../<対象>/docs/adr/NNNN-題名.md` と書く
