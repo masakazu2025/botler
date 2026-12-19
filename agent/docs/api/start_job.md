@@ -41,7 +41,7 @@
 ## 動作の詳細
 
 - 起動方法は [exec_command](exec_command.md) と同じ（Job Object・stdin は NUL・コンソールなし・UTF-8 に変換）。子プロセスは goroutine で監視する
-- 許可する kind の一覧は `jobs.go` の `jobKinds` の 1 か所にある
+- 許可する kind の一覧は [`agent/orch/jobs.go`](../../orch/jobs.go) の `jobKinds` の 1 か所にある
 - 同時実行数の数え方：job の本体のプロセスが終了したら（タイムアウト・stop_job による終了も含む）、すぐ数から外す。出力の残りはその後バックグラウンドで読み終える（孫プロセスがパイプを握っていても約 1 秒で打ち切る）
 - Agent が終了すると、job はプロセスツリーごと終了する。job 用の Job Object に `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて、Agent のプロセスが終了するとハンドルが閉じるため。job が自分で終了したときも、出力を読み終えた後にハンドルを閉じるので、残っている子プロセス（`start` で起動したものなど）は終了する。exec_command の Job Object には付けない（`start` で起動した GUI アプリがコマンド終了後も残れるように）
 
