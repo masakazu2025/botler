@@ -2,29 +2,26 @@
 
 Windows の画面操作とコマンド実行を、LAN 内の Server から REST API で受け付けるエージェント。結果は Server に POST で返す。
 
-* アーキテクチャ（構造・層の決まり）：[docs/architecture.md](docs/architecture.md)
-
-* API の仕様：[docs/api/](docs/api/)
-
-* 設定：[docs/config.md](docs/config.md)
-
-* 判断の記録：[docs/adr/](docs/adr/)
+- アーキテクチャ（ディレクトリ構成・レイヤー構成）：[docs/architecture.md](docs/architecture.md)
+- API リファレンス：[docs/api/](docs/api/README.md)
+- 設定リファレンス：[docs/config.md](docs/config.md)
+- ADR：[docs/adr/](docs/adr/)
 
 ## 技術スタック
 
-| 種類 | 使うもの | 決まり |
-|---|---|---|
-| 言語 | Go 1.10 | 1.10 より新しい Go を使わない（[ADR-0001](docs/adr/0001-go110.md)） |
-| ライブラリ | 標準ライブラリ | 標準ライブラリのほかのパッケージを使わない（[ADR-0001](docs/adr/0001-go110.md)） |
-| ビルドの対象 | Windows（`GOOS=windows`・`GOARCH=386`） | XP で動く実行ファイルにする（[ADR-0001](docs/adr/0001-go110.md)） |
+| カテゴリ | 技術 | バージョン | 選定理由 |
+|---|---|---|---|
+| 言語 | Go | 1.10（1.10 より新しい Go を使わない） | [ADR-0001](docs/adr/0001-go110.md) |
+| ライブラリ | 標準ライブラリ | Go 1.10 に付属するもの（ほかのパッケージを使わない） | [ADR-0001](docs/adr/0001-go110.md) |
+| ビルドの対象 | Windows（`GOOS=windows`・`GOARCH=386`） | XP 以降 | [ADR-0001](docs/adr/0001-go110.md) |
 
-- 依存の全部：なし（標準ライブラリだけ。Go 1.10 にはモジュールがないので `go.mod` もない）
+- 採用しない技術：UIA（[ADR-0002](docs/adr/0002-no-uia.md)）
+- 依存関係：なし（標準ライブラリだけ。Go 1.10 にはモジュールがないので `go.mod` もない）
 
-## 制約
+## 制限事項
 
-部品全体にかかる制約。使う人から見える振る舞いの制約は [docs/LIMITS.md](../docs/LIMITS.md)、エンドポイントごとの制約は [docs/api/](docs/api/) の各ページにある。
+部品全体にかかる制限事項。使う人から見える振る舞いの制限事項は [docs/LIMITS.md](../docs/LIMITS.md)、エンドポイントごとの制限事項は API リファレンスの各ページにある。
 
-- UIA を入れない。撮る・押すの最小限の仕様にする（[ADR-0002](docs/adr/0002-no-uia.md)）
 - 1 回のコマンドに最大 1000 秒ほどかかりうる。排他ロックの待ち時間も含む。呼び出し側が先にタイムアウトする場合は考慮していない（#8・#18）
 - 画面入力を使う tool を同時に送ったのは 4 つまで。5 つ以上は試していない（#18）
 - 結果受信エンドポイントの応答が遅い間、送信が終わるまで画像をメモリに保持し続ける。送信のタイムアウトは 30 秒（#28）

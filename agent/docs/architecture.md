@@ -1,8 +1,8 @@
 # Agent のアーキテクチャ
 
-## 構造
+## ディレクトリ構成
 
-import の向きを確かめる単位（パッケージ・フォルダー）まで、ツリーで書く。
+依存関係のルールを確かめる単位（パッケージ・フォルダー）まで、ツリーで書く。
 
 ```text
 agent/
@@ -15,7 +15,7 @@ agent/
   fake/     テスト用の偽物（テストからだけ import する）
 ```
 
-## import の向き
+## 依存関係のルール
 
 import してよい向き（矢印の先を import する）：
 
@@ -28,4 +28,4 @@ config, win -> （何も import しない）
 fake  -> tools        （orch・rest のテストからだけ import される）
 ```
 
-linter（`.github/scripts/agent-layers.sh`）で、CI が確かめている。決まりは [layers.txt](../layers.txt) にある。
+linter（`.github/scripts/agent-layers.sh`）で、CI が確かめている。ルールは [layers.txt](../layers.txt) にある。
