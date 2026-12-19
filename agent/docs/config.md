@@ -1,14 +1,14 @@
-# 設定
+# 設定リファレンス
 
 ## botler.json
 
-- 置き場所：exe と同じフォルダーの `botler.json`
+- パス：exe と同じフォルダーの `botler.json`
 - 形式：JSON。文字コード：UTF-8（先頭の BOM は読み飛ばす）
-- 効くとき：書き換えて Agent を起動し直せば効く（ビルドし直さない）。起動時に 1 回だけ読む。動いている Agent には効かない
-- 悪い設定のとき：悪い設定（壊れた JSON・知らないキー・型違い・意味のない値）のときは、起動せずに stderr に「どのキーがなぜ悪いか」を出して終了コード 1 で終わる。値が範囲外とは、0 以下、初期値が上限より大きい、など
+- 反映のタイミング：書き換えて Agent を起動し直せば効く（ビルドし直さない）。起動時に 1 回だけ読む。動いている Agent には効かない
+- 不正な設定値のとき：悪い設定（壊れた JSON・知らないキー・型違い・意味のない値）のときは、起動せずに stderr に「どのキーがなぜ悪いか」を出して終了コード 1 で終わる。値が範囲外とは、0 以下、初期値が上限より大きい、など
 - 例：[botler.example.json](../botler.example.json)（全部の初期値を書いたサンプル。コピーして `botler.json` にし、変えたいところだけ残すとよい。ほかは消してよい）、[botler.rest.example.json](../botler.rest.example.json)（`rest` の書き方）
 
-| キー | 型 | 既定値 | 意味 |
+| キー | 型 | デフォルト値 | 説明 |
 |---|---|---|---|
 | `exec_command.default_timeout_sec` | integer | 30 | exec_command の `timeout_sec` を省いたときの秒数（1〜上限） |
 | `exec_command.max_timeout_sec` | integer | 600 | `timeout_sec` の上限（1 以上） |
