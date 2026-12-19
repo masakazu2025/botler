@@ -1,16 +1,20 @@
 # stop_job
 
-[REST API 仕様](README.md) の tool の 1 つ。
+[API の一覧](README.md) の 1 つ。
 
-job をプロセスツリーごと強制終了する。
+## 概要
 
-## 引数
+* job をプロセスツリーごと強制終了する。
+
+## リクエスト
+
+`POST /commands` の `tool` に `stop_job` を入れ、`arguments` に次の引数を入れて送る。
 
 | 引数 | 型 | 内容 |
 |---|---|---|
 | `job_id` | integer・必須 | start_job が返した ID |
 
-## 戻り値（data）
+## レスポンス
 
 ```json
 {
@@ -32,3 +36,11 @@ job をプロセスツリーごと強制終了する。
 ## 動作の詳細
 
 - Job Object でプロセスツリーごと強制終了する
+
+## 呼び方の流れ
+
+start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
+
+## 制約
+
+なし
