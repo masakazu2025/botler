@@ -13,7 +13,7 @@ npm ci
 
 ## 起動
 
-先に Server を起動する（`server/README.md`）。そのあと:
+先に Server を起動する（[README.md](../README.md) の「Server の起動」）。そのあと:
 
 ```
 cd web
