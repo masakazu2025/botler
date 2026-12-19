@@ -7,7 +7,7 @@
 ## コンテキスト
 
 - 動かす先に、Windows XP の PC が残っている
-- Go 1.10 は、Windows XP と Windows Vista で動く実行ファイルを作れる最後のリリースで、Go 1.11 は Windows 7 以降を要る（[Go 1.10 のリリースノート](https://go.dev/doc/go1.10)の「Ports」の節）
+- Go 1.10 は、Windows XP と Windows Vista で動く実行ファイルを作れる最後のリリース（[Go 1.10 のリリースノート](https://go.dev/doc/go1.10)の「Ports」の節）
 - [0001](0001-go110.md) は、この根拠を書いていなかった
 
 ## 決定
