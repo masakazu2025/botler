@@ -15,6 +15,7 @@
 
 - `build`：Build（作業）の渡し方と返し方の型
 - `docs-writing`：ドキュメント（README・architecture・api・mcp・config・ADR・`LIMITS.md`）の書き方
+- `docs-review`：リリースの前などに、ドキュメントを確かめて指摘を返す手順と型
 - `handoff`：引き継ぎ（マージのあとと、セッションを終えるとき）の書き方と、「続き」での読み方
 - `issue`：issue（spike・本実装・タスク・BML の仮説）の型と、プロジェクトに追加して Status を変更する手順
 - `spike`：spike を始め、結論を issue に残し、本実装の issue へ引き継ぐ手順
@@ -25,6 +26,7 @@
 - `build-go110`：Go 1.10 で Agent を作る
 - `build-server`：Python で Server を作る
 - `build-web`：React で Web を作る
+- `docs-reviewer`：リリースの前などに、ドキュメントをレビューして指摘を返す（直さない）
 
 ## hook
 

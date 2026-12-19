@@ -30,6 +30,10 @@
 
 * spike のブランチは push しない（spike スキル）
 
+### タグ
+
+* ドキュメントのレビューの指摘を直した PR をマージしたら、main のそのコミットに `docs-review/yyyymmdd` のタグを打って push する。次のレビューで、前回からの差分を取るのに使う（docs-review スキル）
+
 ## GitHub
 
 ### PR
