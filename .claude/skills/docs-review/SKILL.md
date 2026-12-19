@@ -21,11 +21,11 @@ description: リリースの前などに、ドキュメントが置き場所・�
    - mcp：同じことを MCP の tool で確かめる
    - config：設定の項目・型・既定値が、ソースとサンプルのファイルと合うか
    - architecture：構造のツリーのフォルダー・ファイルがあるか。import の向きの設定ファイルがあるか
-   - README：ビルドとテストのコマンドを実際に回して通るか。README に決まり（制約・構造・層の分け方）を書いていないか
+   - README：ビルドとテストのコマンドを実際に回して通るか。README に構造・層の分け方を書いていないか
 4. 制約
    - `LIMITS.md` の各行に、ADR へのリンクか issue 番号（#N）があるか
    - 付いている issue がクローズ済みなら、その行が残っていないか（`gh issue view <N> --json state`）
-   - architecture・api・mcp の制約に「なぜ」を書いていないか（ADR へのリンクにする）
+   - README・api・mcp の制約に「なぜ」を書いていないか（ADR へのリンクにする）
 5. ADR：前回のレビューから足された・変わった ADR だけを見る。前に見た ADR は直さない決まりなので、見直さない
    - 範囲：`git describe --tags --match 'docs-review/*' --abbrev=0` で前回のレビューのタグを出し、`git diff --name-only <タグ>..HEAD -- docs/adr '*/docs/adr'` で足された・変わった ADR を出す。タグがなければ、全部を見る
    - ファイル名が `NNNN-題名.md` で、フォルダーの中で番号が通しか
