@@ -22,7 +22,7 @@ import (
 	"botler/agent/tools"
 )
 
-// REST の API。取り決めは rest/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
+// REST の API。取り決めは docs/agent/rest/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
 const (
@@ -116,7 +116,7 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// restErr は受信の拒否。{"error":{"code":...,"message":...}} を返す。code は rest/README.md の表。
+// restErr は受信の拒否。{"error":{"code":...,"message":...}} を返す。code は docs/agent/rest/README.md の表。
 func restErr(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]interface{}{"error": map[string]string{"code": code, "message": msg}})
 }
@@ -219,7 +219,7 @@ func (r *Handler) handleCommand(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": c.ID, "state": "accepted"})
 }
 
-// envelope は送信の共通の包み（rest/README.md「エンベロープ」）。body は started のとき省く。
+// envelope は送信の共通の包み（docs/agent/rest/README.md「エンベロープ」）。body は started のとき省く。
 type envelope struct {
 	Type   string      `json:"type"`
 	SentAt string      `json:"sent_at"`
