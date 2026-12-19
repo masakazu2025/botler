@@ -4,8 +4,6 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 
 接続先・トークンなどの設定は [設定リファレンス](../config.md)を参照。
 
-この仕様は #82 で改訂したもの。Agent と Server の実装はまだこの仕様に追従していない（#82 の手順 3 で、この仕様からテストを書いて合わせる）。
-
 ## 認証
 
 すべてのリクエストで、まず送信元 IP を `allow` と照合し、一致しなければ `403`（トークンは検証しない）。次に `Authorization: Bearer <token>` を定数時間比較で検証し、不一致・ヘッダーなしなら `401`。どちらの場合も何も実行しない。
@@ -176,7 +174,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 
 - `POST /commands` で受けたコマンドは、1 つずつ goroutine で並行に処理する。結果はコマンドの `id` で対応づけるので、返る順は送った順とは限らない
 - 画面入力を使う tool（click・press_key・focus_window）は、Agent 内の 1 つの排他ロック（mutex）を取ってから実行する。画面入力は同時に 1 つしか動かない
-- どの tool が画面入力を使うかは `tools.go` の `screenInputTools` で決める
+- どの tool が画面入力を使うかは [`agent/orch/orch.go`](../../orch/orch.go) の `screenInputTools` で決める
 
 ### ログ（stderr）
 

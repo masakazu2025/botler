@@ -15,6 +15,16 @@ agent/
   fake/     テスト用の偽物（テストからだけ import する）
 ```
 
+## レイヤー構成
+
+- `main` は部品をつないで起動するだけ。処理を書かない
+- `rest` は HTTP で命令を受けて `orch` に渡し、結果を Server に POST する。tool を動かすときは `orch` を呼ぶ
+- `orch` は tool の振り分け・画面入力の排他ロック・job の管理をする
+- `tools` は click・press_key・focus_window・screenshot・exec_command を 1 つにつき 1 ファイルで持ち、引数の検証と判断をする。排他ロックは扱わない
+- start_job・job_status・stop_job は `orch` の `jobs.go` にある
+- `win` は Windows に触る処理（画面の撮影・`SendInput`・子プロセス）だけを持つ
+- `config` は `botler.json` を読み、検証する。デフォルト値は `config` の 1 か所に置く
+
 ## 依存関係のルール
 
 import してよい向き（矢印の先を import する）：

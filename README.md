@@ -1,6 +1,6 @@
 # botler
 
-Windows の上で、人の代わりにクリックと文字入力を流す道具（bot + butler）。Agent が LAN の中の Server から REST で命令を受け、クリックと文字入力などを実行する。
+Windows の上で、人の代わりにクリックとキー入力を流す道具（bot + butler）。Agent が LAN の中の Server から REST で命令を受け、クリック・キー入力・画面の撮影・コマンドの実行をする。
 
 ## 部品
 
