@@ -12,13 +12,13 @@ agent/
   tools/    各 tool の引数の検証と判断
   orch/     tool の振り分け・排他ロック・job の管理
   rest/     REST のハンドラー（受けた JSON の検証・結果の POST）
-  fake/     テスト用の偽物（テストからだけ import する）
+  fake/     テストダブル（偽の `Input`・`Shooter`。テストからだけ import する）
 ```
 
 ## レイヤー構成
 
-- `main` は部品をつないで起動するだけ。処理を書かない
-- `rest` は HTTP で命令を受けて `orch` に渡し、結果を Server に POST する。tool を動かすときは `orch` を呼ぶ
+- `main` はコンポーネントをつないで起動するだけ。処理を書かない
+- `rest` は HTTP でコマンドを受けて `orch` に渡し、結果を Server に POST する。tool を動かすときは `orch` を呼ぶ
 - `orch` は tool の振り分け・画面入力の排他ロック・job の管理をする
 - `tools` は click・press_key・focus_window・screenshot・exec_command を 1 つにつき 1 ファイルで持ち、引数の検証と判断をする。排他ロックは扱わない
 - start_job・job_status・stop_job は `orch` の `jobs.go` にある

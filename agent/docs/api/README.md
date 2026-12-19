@@ -1,6 +1,6 @@
 # Agent の API リファレンス
 
-Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果受信エンドポイントに POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
+Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行結果を Server の結果の送信先 URL（`result_url`）へ POST で返す。Agent の外部インターフェースはこの REST API だけ。画面入力を使う tool は排他ロック（mutex）で 1 つずつ直列に実行し、それ以外は並行に実行する。HTTP のみ（HTTPS 非対応）。LAN 内での利用が前提。
 
 接続先・トークンなどの設定は [設定リファレンス](../config.md)を参照。
 
@@ -148,7 +148,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 
 ステータスコードと `code` の対応は、gRPC のステータスコードと HTTP ステータスの対応表に従う（405 は対応表にないため、意味の近い `unimplemented` とする）。`message` は人間向けの説明で、書式は規定しない。
 
-引数の不正など tool の実行時エラーは `202` で受け付け、結果の `ok` を `false` にして返す。
+tool の実行時エラー（引数の不正を含む）は `202` で受け付け、結果の `ok` を `false` にして返す。
 
 | エラーコード | 意味 |
 |---|---|
@@ -156,7 +156,7 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 | `not_found` | 対象が見つからない（ウィンドウ・job） |
 | `failed_precondition` | 現在の画面・システムの状態では実行できない（ウィンドウが複数一致・フォアグラウンド化の失敗・job 数の上限） |
 | `deadline_exceeded` | タイムアウト |
-| `internal` | Agent 内部か OS API の呼び出しでのエラー（SendInput・画面キャプチャ・プロセス起動など） |
+| `internal` | 上記以外の失敗（Agent 内部のエラー・OS API の呼び出しの失敗） |
 
 ## 共通の動作
 
@@ -175,6 +175,14 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 - `POST /commands` で受けたコマンドは、1 つずつ goroutine で並行に処理する。結果はコマンドの `id` で対応づけるので、返る順は送った順とは限らない
 - 画面入力を使う tool（click・press_key・focus_window）は、Agent 内の 1 つの排他ロック（mutex）を取ってから実行する。画面入力は同時に 1 つしか動かない
 - どの tool が画面入力を使うかは [`agent/orch/orch.go`](../../orch/orch.go) の `screenInputTools` で決める
+
+### 呼び出し順序
+
+job を扱う 3 つの tool は、次の順に呼ぶ。ほかの tool に呼び出し順序はない。
+
+1. [start_job](start_job.md) で job を起動し、`job_id` を受け取る
+2. [job_status](job_status.md) に `job_id` を渡し、`state` が `running` 以外になるまで繰り返し呼ぶ
+3. 終わるのを待たずに止めるときは、[stop_job](stop_job.md) に `job_id` を渡す
 
 ### ログ（stderr）
 

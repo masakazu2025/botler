@@ -49,7 +49,7 @@
 
 ## 呼び出し順序
 
-start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
+start_job のあと、job が終わるまで繰り返し呼ぶ。流れの全体は [API リファレンス](README.md#呼び出し順序)。
 
 ## 制限事項
 
