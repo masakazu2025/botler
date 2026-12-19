@@ -54,7 +54,7 @@
 
 * マージしたら、マージした内容を人に報告する。そのあと main で CI が実行されたら、その結果も確認する
 
-* main の CI を確認したら、引き継ぎを `local/handoff/yyyymmdd_NNN.md` に書く。型は handoff スキル
+* main の CI を確認したら、引き継ぎを `local/handoff/yyyymmdd_NNN.md` に書く。テンプレートは handoff スキル
 
 ## GitHub Projects
 

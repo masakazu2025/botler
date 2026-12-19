@@ -1,6 +1,6 @@
 ---
 name: terms-review
-description: ドキュメントと docs-writing の型の言葉（見出し・表の列名・項目名・技術用語）が、一般的な技術文書の言い方かを確かめ、指摘を返す手順と型。docs-review とは別の回で、docs-reviewer が使う
+description: ドキュメントと docs-writing のテンプレートの言葉（見出し・表の列名・項目名・技術用語）が、一般的な技術文書の言い方かを確かめ、指摘を返す手順とテンプレート。docs-review とは別の回で、docs-reviewer が使う
 ---
 
 # 用語のレビュー
@@ -10,11 +10,11 @@ docs-review とは別の回で行う。ほかの観点と一緒に見ると、�
 ## 対象
 
 - リポジトリ直下の `README.md`、`docs/` の下（`docs/hypotheses/` を除く）、`<対象>/README.md`、`<対象>/docs/` の下
-- docs-writing スキルの型（`.claude/skills/docs-writing/templates/`）。型の言葉はそのまま実物に写るので、型を物差しとしてではなく、レビューを受ける側として見る
+- docs-writing スキルのテンプレート（`.claude/skills/docs-writing/templates/`）。テンプレートの言葉はそのまま実物に写るので、テンプレートを物差しとしてではなく、レビューを受ける側として見る
 
 ## 比べる相手
 
-- 一般的な技術文書の言い方：README、API リファレンス（OpenAPI と、広く使われている REST API のドキュメント）、ADR（Michael Nygard の型）、設定のリファレンス、arc42
+- 一般的な技術文書の言い方：README、API リファレンス（OpenAPI と、広く使われている REST API のドキュメント）、ADR（Michael Nygard のテンプレート）、設定のリファレンス、arc42
 - 日本語の技術文書で一般に使われている訳語（エンドポイント・フィールド・リトライなど、英語の技術用語をそのまま片仮名にしたもの）
 
 ## 手順
