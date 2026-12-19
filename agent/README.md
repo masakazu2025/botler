@@ -2,11 +2,25 @@
 
 Windows の画面操作とコマンド実行を、LAN 内の Server から REST API で受け付けるエージェント。結果は Server に POST で返す。
 
-- アーキテクチャ（制約・構造・層の決まり）：[docs/architecture.md](docs/architecture.md)
-- API の仕様：[docs/api/](docs/api/)
-- 設定：[docs/config.md](docs/config.md)
-- 判断の記録：[docs/adr/](docs/adr/)
-- 使う人から見える制約：[docs/LIMITS.md](../docs/LIMITS.md)
+* アーキテクチャ（構造・層の決まり）：[docs/architecture.md](docs/architecture.md)
+
+* API の仕様：[docs/api/](docs/api/)
+
+* 設定：[docs/config.md](docs/config.md)
+
+* 判断の記録：[docs/adr/](docs/adr/)
+
+## 制約
+
+部品全体にかかる制約。使う人から見える振る舞いの制約は [docs/LIMITS.md](../docs/LIMITS.md)、エンドポイントごとの制約は [docs/api/](docs/api/) の各ページにある。
+
+- Agent は Go 1.10 で、標準ライブラリだけを使う（[ADR-0001](docs/adr/0001-go110.md)）
+- UIA を入れない。撮る・押すの最小限の仕様にする（[ADR-0002](docs/adr/0002-no-uia.md)）
+- 1 回のコマンドに最大 1000 秒ほどかかりうる。排他ロックの待ち時間も含む。呼び出し側が先にタイムアウトする場合は考慮していない（#8・#18）
+- 画面入力を使う tool を同時に送ったのは 4 つまで。5 つ以上は試していない（#18）
+- 結果受信エンドポイントの応答が遅い間、送信が終わるまで画像をメモリに保持し続ける。送信のタイムアウトは 30 秒（#28）
+- 別の PC から LAN 越しに送信することは試していない。同じ PC の LAN 側 IP から送っただけ（#28）
+- 大量のコマンドを同時に送る負荷は試していない（#28）
 
 ## ビルド
 
