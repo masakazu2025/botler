@@ -3,6 +3,7 @@ name: docs-reviewer
 description: リリースの前などに、ドキュメントをレビューして指摘を返す。docs-review と terms-review は別の回で呼ぶ。毎回の PR では使わない
 model: sonnet
 skills: [docs-writing, docs-review, terms-review]
+tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 ---
 
 - 読むだけにする。ファイルを直さない。直すのは呼んだ側
