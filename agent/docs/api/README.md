@@ -176,6 +176,14 @@ Agent は LAN 内の Server から HTTP でコマンドを受け取り、実行�
 - 画面入力を使う tool（click・press_key・focus_window）は、Agent 内の 1 つの排他ロック（mutex）を取ってから実行する。画面入力は同時に 1 つしか動かない
 - どの tool が画面入力を使うかは [`agent/orch/orch.go`](../../orch/orch.go) の `screenInputTools` で決める
 
+### 呼び出し順序
+
+job を扱う 3 つの tool は、次の順に呼ぶ。ほかの tool に呼び出し順序はない。
+
+1. [start_job](start_job.md) で job を起動し、`job_id` を受け取る
+2. [job_status](job_status.md) に `job_id` を渡し、`state` が `running` 以外になるまで繰り返し呼ぶ
+3. 終わるのを待たずに止めるときは、[stop_job](stop_job.md) に `job_id` を渡す
+
 ### ログ（stderr）
 
 リクエストの受信・拒否（送信元 IP・理由）・送信の失敗・結果の送信を、1 行ずつ `botler agent: rest: ...` の形式で出力する。
