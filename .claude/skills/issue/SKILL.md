@@ -1,13 +1,13 @@
 ---
 name: issue
-description: issue（spike・本実装・タスク・BML の仮説）を作成するときと、プロジェクトに追加して Status を変更するときの手順と型
+description: issue（spike・本実装・タスク・BML の仮説）を作成するときと、プロジェクトに追加して Status を変更するときの手順とテンプレート
 ---
 
 # issue を作成する
 
 ## 作成する
 
-- 種類ごとに、同じフォルダーの型で本文を書く
+- 種類ごとに、同じフォルダーのテンプレートで本文を書く
   - spike：`spike.md`。`spike` ラベルを付ける。手順は spike スキル
   - 本実装：`impl.md`。spike の結論から作成する
   - タスク：`task.md`。spike なしで、PR やセッションをまたぐ作業

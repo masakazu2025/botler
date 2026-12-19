@@ -1,6 +1,6 @@
 ---
 name: build
-description: Build（作業）を agent に渡すときと、agent が結果を返すときの型。言語によらない
+description: Build（作業）を agent に渡すときと、agent が結果を返すときのテンプレート。言語によらない
 ---
 
 # Build の渡し方と返し方

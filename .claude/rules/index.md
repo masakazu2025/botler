@@ -13,12 +13,12 @@
 
 ## skill
 
-- `build`：Build（作業）の渡し方と返し方の型
+- `build`：Build（作業）の渡し方と返し方のテンプレート
 - `docs-writing`：ドキュメント（README・architecture・api・mcp・config・ADR・`LIMITS.md`）の書き方
-- `docs-review`：リリースの前などに、ドキュメントを確かめて指摘を返す手順と型
-- `terms-review`：ドキュメントと型の言葉が、一般的な技術文書の言い方かを確かめる手順と型（docs-review とは別の回）
+- `docs-review`：リリースの前などに、ドキュメントを確かめて指摘を返す手順とテンプレート
+- `terms-review`：ドキュメントとテンプレートの言葉が、一般的な技術文書の言い方かを確かめる手順とテンプレート（docs-review とは別の回）
 - `handoff`：引き継ぎ（マージのあとと、セッションを終えるとき）の書き方と、「続き」での読み方
-- `issue`：issue（spike・本実装・タスク・BML の仮説）の型と、プロジェクトに追加して Status を変更する手順
+- `issue`：issue（spike・本実装・タスク・BML の仮説）のテンプレートと、プロジェクトに追加して Status を変更する手順
 - `spike`：spike を始め、結論を issue に残し、本実装の issue へ引き継ぐ手順
 - `unattended`：人がいない間に回す（上限で待って続ける・終わったらスリープ）
 
