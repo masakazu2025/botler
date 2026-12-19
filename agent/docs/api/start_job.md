@@ -1,17 +1,21 @@
 # start_job
 
-[REST API 仕様](README.md) の tool の 1 つ。
+[API の一覧](README.md) の 1 つ。
 
-時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
+## 概要
 
-## 引数
+* 時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
+
+## リクエスト
+
+`POST /commands` の `tool` に `start_job` を入れ、`arguments` に次の引数を入れて送る。
 
 | 引数 | 型 | 内容 |
 |---|---|---|
 | `kind` | string・必須 | `exec_command` のみ |
 | `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否）。上限とデフォルトは設定で変更可 |
 
-## 戻り値（data）
+## レスポンス
 
 ```json
 {
@@ -38,6 +42,10 @@
 
 - `start` は付けない。非同期に戻るのは start_job 自体なので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで同時実行数を 1 つ使う。`timeout_sec` を省くと 600 秒で終了するので、開いたままにするなら `0` を指定する。`start` を付けると本体の cmd がすぐ終了し、job の後処理でアプリも終了する
 - 使い分け：Agent が終了しても残したいアプリは、[exec_command](exec_command.md) に `start` を付けて起動する。監視して後で止めたいものは、start_job に `start` を付けずに起動する
+
+## 呼び方の流れ
+
+start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
 
 ## 制約
 

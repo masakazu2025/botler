@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// エラーの code（rest/README.md の表）。
+// エラーの code（docs/api/README.md の表）。
 const (
 	CodeInvalidArgument  = "invalid_argument"
 	CodeInternal         = "internal"

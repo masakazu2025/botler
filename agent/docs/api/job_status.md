@@ -1,16 +1,20 @@
 # job_status
 
-[REST API 仕様](README.md) の tool の 1 つ。
+[API の一覧](README.md) の 1 つ。
 
-job の状態と、開始時からの出力を返す。
+## 概要
 
-## 引数
+* job の状態と、開始時からの出力を返す。
+
+## リクエスト
+
+`POST /commands` の `tool` に `job_status` を入れ、`arguments` に次の引数を入れて送る。
 
 | 引数 | 型 | 内容 |
 |---|---|---|
 | `job_id` | integer・必須 | start_job が返した ID |
 
-## 戻り値（data）
+## レスポンス
 
 ```json
 {
@@ -40,3 +44,11 @@ job の状態と、開始時からの出力を返す。
 
 - 出力は毎回、開始時からの全体を返す（実行中はその時点まで）
 - `state` は、出力をすべて読み終えてから `exited`・`timed_out`・`stopped` に変わる。`state` が終了状態なら、出力はそろっている
+
+## 呼び方の流れ
+
+start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
+
+## 制約
+
+なし

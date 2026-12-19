@@ -1,5 +1,5 @@
 // botler の Agent。REST で命令を受け、Windows の入力を SendInput で送る。
-// 取り決めは rest/README.md。botler.json に "rest" の節がなければ、REST の設定がないので理由を出して終わる。
+// 取り決めは docs/api/README.md。botler.json に "rest" の節がなければ、REST の設定がないので理由を出して終わる。
 package main
 
 import (
@@ -28,7 +28,7 @@ func main() {
 		os.Exit(1)
 	}
 	if cfg.Rest == nil {
-		fmt.Fprintln(os.Stderr, "botler agent: REST の設定がない。botler.json に \"rest\" の節を書く（rest/README.md）")
+		fmt.Fprintln(os.Stderr, "botler agent: REST の設定がない。botler.json に \"rest\" の節を書く（docs/config.md）")
 		os.Exit(1)
 	}
 	win.Init()
