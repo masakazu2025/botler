@@ -1,18 +1,18 @@
 # stop_job
 
-[API の一覧](README.md) の 1 つ。
+[API リファレンス](README.md) の 1 つ。
 
 ## 概要
 
-* job をプロセスツリーごと強制終了する。
+- job をプロセスツリーごと強制終了する。
 
 ## リクエスト
 
-`POST /commands` の `tool` に `stop_job` を入れ、`arguments` に次の引数を入れて送る。
+`POST /commands` の `tool` に `stop_job` を入れ、`arguments` に次のパラメータを入れて送る。
 
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `job_id` | integer・必須 | start_job が返した ID |
+| パラメータ | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `job_id` | integer | 必須 | start_job が返した ID |
 
 ## レスポンス
 
@@ -30,17 +30,19 @@
 
 ## エラー
 
-- `invalid_argument`
-- `not_found`：未知の ID
+| エラーコード | 条件 |
+|---|---|
+| `invalid_argument` | 引数が不正（欠落・型の不一致・範囲外・未知の値） |
+| `not_found` | 未知の ID |
 
 ## 動作の詳細
 
 - Job Object でプロセスツリーごと強制終了する
 
-## 呼び方の流れ
+## 呼び出し順序
 
 start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
 
-## 制約
+## 制限事項
 
 なし

@@ -1,19 +1,19 @@
 # start_job
 
-[API の一覧](README.md) の 1 つ。
+[API リファレンス](README.md) の 1 つ。
 
 ## 概要
 
-* 時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
+- 時間のかかる処理を非同期に起動する。同時実行できる job は 3 つまで（設定で変更可）。
 
 ## リクエスト
 
-`POST /commands` の `tool` に `start_job` を入れ、`arguments` に次の引数を入れて送る。
+`POST /commands` の `tool` に `start_job` を入れ、`arguments` に次のパラメータを入れて送る。
 
-| 引数 | 型 | 内容 |
-|---|---|---|
-| `kind` | string・必須 | `exec_command` のみ |
-| `args` | object・必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否）。上限とデフォルトは設定で変更可 |
+| パラメータ | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `kind` | string | 必須 | `exec_command` のみ |
+| `args` | object | 必須 | kind ごとの引数。`exec_command` なら exec_command と同じ。ただし `timeout_sec` は 0（タイムアウトなし）か 1〜3600（デフォルト 600）、`max_output_bytes` は 1〜1048576（0 は拒否）。上限とデフォルトは設定で変更可 |
 
 ## レスポンス
 
@@ -27,9 +27,16 @@
 
 ## エラー
 
-- `invalid_argument`：未知の kind・画面入力を使う kind・不正な `args`
-- `failed_precondition`：同時実行数の上限に達している
-- `internal`：プロセスを起動できない
+| エラーコード | 条件 |
+|---|---|
+| `invalid_argument` | 未知の kind・画面入力を使う kind・不正な `args` |
+| `failed_precondition` | 同時実行数の上限に達している |
+| `internal` | プロセスを起動できない |
+
+## 使い方の注意
+
+- `start` は付けない。非同期に戻るのは start_job 自体なので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで同時実行数を 1 つ使う。`timeout_sec` を省くと 600 秒で終了するので、開いたままにするなら `0` を指定する。`start` を付けると本体の cmd がすぐ終了し、job の後処理でアプリも終了する
+- 使い分け：Agent が終了しても残したいアプリは、[exec_command](exec_command.md) に `start` を付けて起動する。監視して後で止めたいものは、start_job に `start` を付けずに起動する
 
 ## 動作の詳細
 
@@ -38,16 +45,11 @@
 - 同時実行数の数え方：job の本体のプロセスが終了したら（タイムアウト・stop_job による終了も含む）、すぐ数から外す。出力の残りはその後バックグラウンドで読み終える（孫プロセスがパイプを握っていても約 1 秒で打ち切る）
 - Agent が終了すると、job はプロセスツリーごと終了する。job 用の Job Object に `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` を付けていて、Agent のプロセスが終了するとハンドルが閉じるため。job が自分で終了したときも、出力を読み終えた後にハンドルを閉じるので、残っている子プロセス（`start` で起動したものなど）は終了する。exec_command の Job Object には付けない（`start` で起動した GUI アプリがコマンド終了後も残れるように）
 
-### 使い方の注意
-
-- `start` は付けない。非同期に戻るのは start_job 自体なので、`notepad` のように直接書けばよい。そのアプリが job の本体になり、閉じるまで同時実行数を 1 つ使う。`timeout_sec` を省くと 600 秒で終了するので、開いたままにするなら `0` を指定する。`start` を付けると本体の cmd がすぐ終了し、job の後処理でアプリも終了する
-- 使い分け：Agent が終了しても残したいアプリは、[exec_command](exec_command.md) に `start` を付けて起動する。監視して後で止めたいものは、start_job に `start` を付けずに起動する
-
-## 呼び方の流れ
+## 呼び出し順序
 
 start_job で起動し、job_status で状態を見て、要るなら stop_job で止める。
 
-## 制約
+## 制限事項
 
 （#N）はどの仮説で分かったか。解消したら、その行を消す。
 
