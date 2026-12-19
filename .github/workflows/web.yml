@@ -2,10 +2,10 @@ name: web
 
 on:
   pull_request:
-    paths: [web/**, .github/scripts/web.sh, .github/workflows/web.yml]
+    paths: [web/**, '!web/docs/**', '!web/**/*.md', .github/scripts/web.sh, .github/workflows/web.yml]
   push:
     branches: [main]
-    paths: [web/**, .github/scripts/web.sh, .github/workflows/web.yml]
+    paths: [web/**, '!web/docs/**', '!web/**/*.md', .github/scripts/web.sh, .github/workflows/web.yml]
 
 jobs:
   web:
