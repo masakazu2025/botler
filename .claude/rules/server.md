@@ -11,7 +11,7 @@
 - DB のセッションや設定は引数で service に渡す。Flask の g・current_app・app.config に頼らない
 - エラーは service が自前の例外で投げ、api が HTTP の状態と決まった形の JSON に直す
 - 時間のかかる処理（シナリオの再生）はリクエストの中で待たない。ID を返し、結果はあとで取りに来させる
-- MCP は Server に入れない。作るときは、Server の REST を呼ぶ別のプログラムにする
+- MCP は Server（`server/`）の中に作る。仕様は `server/docs/mcp/` に書く（`docs.md`）
 - ファイルを書き換えるときは、文字コードと改行を元のまま保つ
 - 確かめは `bash .github/scripts/server.sh`（ruff check・ruff format --check・pytest）
 - import-linter は、いずれリファクタするときに入れる
