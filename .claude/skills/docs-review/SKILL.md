@@ -23,8 +23,7 @@ description: リリースの前などに、ドキュメントが置き場所・�
    - architecture：構造のツリーのフォルダー・ファイルがあるか。import の向きの設定ファイルがあるか
    - README：ビルドとテストのコマンドを実際に回して通るか。README に構造・層の分け方を書いていないか
 4. 制約
-   - `LIMITS.md` と `<対象>/README.md` の「制約」の各行に、ADR へのリンクか issue 番号（#N）があるか
-   - `architecture.md` に制約を書いていないか
+   - `LIMITS.md` の各行に、ADR へのリンクか issue 番号（#N）があるか
    - 付いている issue がクローズ済みなら、その行が残っていないか（`gh issue view <N> --json state`）
    - README・api・mcp の制約に「なぜ」を書いていないか（ADR へのリンクにする）
 5. ADR：前回のレビューから足された・変わった ADR だけを見る。前に見た ADR は直さない決まりなので、見直さない
