@@ -48,8 +48,11 @@ README・architecture・api・mcp・config・`LIMITS.md` に効く。人も Clau
 
 ## 制約
 
-- architecture・api・mcp・`LIMITS.md` のどこでも「何が制約か」だけを書き、「なぜ」は ADR へリンクする
-- 部品の中の制約が使う人から見える振る舞いに出るときは、`docs/LIMITS.md` に振る舞いの言葉で書く
+- 制約は、次のどれか 1 か所に書く。`architecture.md` には書かない
+  - 画面を使う人から見える振る舞いに出るもの：`docs/LIMITS.md` に振る舞いの言葉で書く
+  - 1 つのエンドポイント（tool）だけにかかるもの：api・mcp のそのページの「制約」
+  - 部品全体にかかるもの（設計の前提と、既知の制約・試していないこと）：`<対象>/README.md` の「制約」
+- どこでも「何が制約か」だけを書き、「なぜ」は ADR へリンクする
 
 ## ADR
 
