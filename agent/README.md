@@ -11,9 +11,9 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 
 | カテゴリ | 技術 | バージョン | 選定理由 |
 |---|---|---|---|
-| 言語 | Go | 1.10（1.10 より新しい Go を使わない） | [ADR-0001](docs/adr/0001-go110.md) |
-| ライブラリ | 標準ライブラリ | Go 1.10 に付属するもの（ほかのパッケージを使わない） | [ADR-0001](docs/adr/0001-go110.md) |
-| ビルドの対象 | Windows（`GOOS=windows`・`GOARCH=386`） | XP 以降 | [ADR-0001](docs/adr/0001-go110.md) |
+| 言語 | Go | 1.10（1.10 より新しい Go を使わない） | [ADR-0003](docs/adr/0003-go110-reason.md) |
+| ライブラリ | 標準ライブラリ | Go 1.10 に付属するもの（ほかのパッケージを使わない） | [ADR-0003](docs/adr/0003-go110-reason.md) |
+| ビルドの対象 | Windows（`GOOS=windows`・`GOARCH=386`） | XP 以降 | [ADR-0003](docs/adr/0003-go110-reason.md) |
 
 - 採用しない技術：UIA（[ADR-0002](docs/adr/0002-no-uia.md)）
 - 依存関係：なし（標準ライブラリだけ。Go 1.10 にはモジュールがないので `go.mod` もない）
