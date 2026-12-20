@@ -8,6 +8,7 @@
 #   --short は、対話できるデスクトップの画面が要るテスト（testing.Short() で飛ばすもの）を外す
 #
 # 実行すること：gofmt（Go 1.10 のもの）・import の向き（agent-layers.sh）・go vet・go test と go build（32 ビットと 64 ビットの両方）
+# go test は -cover を付け、パッケージごとのカバレッジを出す（agent/docs/coding.md の合格ライン）
 set -euo pipefail
 
 go=${GO110:-go}
@@ -53,6 +54,6 @@ for arch in amd64 386; do
   GOARCH=$arch "$go" vet ./...
   GOARCH=$arch "$go" build ./...
   # shellcheck disable=SC2086  # -short は付けないときに空
-  GOARCH=$arch "$go" test $short ./...
+  GOARCH=$arch "$go" test -cover $short ./...
 done
 echo "agent: Go 1.10 で gofmt・vet・build・test が通った（amd64・386）"
