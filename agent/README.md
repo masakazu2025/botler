@@ -59,7 +59,7 @@ GitHub Releases に、タグごとに exe を置く。β版のあいだは pre-r
 3. exe と設定の例を置いて、pre-release を作る
 
 ```
-gh release create agent/v<バージョン> --prerelease --title "Agent <バージョン>" botler-agent.exe agent/botler.example.json agent/botler.rest.example.json
+gh release create agent/v<バージョン> --prerelease --title "Agent <バージョン>" botler-agent.exe agent/examples/botler.example.json agent/examples/botler.rest.example.json
 ```
 
 ## テスト

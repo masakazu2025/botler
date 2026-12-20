@@ -11,7 +11,7 @@ Agent（`agent/`）のコードとテストを書く人に向けた決まり。�
 
 ## 細則
 
-- 待ち時間・回数・上限の値を新しく作ったら、`botler.json` の項目にし、[config.md](config.md) の表と [botler.example.json](../botler.example.json) に足す。遅い PC でも、ビルドし直さずに現場で直せるようにするため。Windows の API が決めている値は除く
+- 待ち時間・回数・上限の値を新しく作ったら、`botler.json` の項目にし、[config.md](config.md) の表と [botler.example.json](../examples/botler.example.json) に足す。遅い PC でも、ビルドし直さずに現場で直せるようにするため。Windows の API が決めている値は除く
 - Windows の API に構造体を渡すときは、32 ビットと 64 ビットで大きさと渡し方を確かめるテストを書く（例：[src/win/input_windows_test.go](../src/win/input_windows_test.go) の `TestInputSize`）。誤っても CI は通り、32 ビットの実機でだけ壊れるため
 - 不具合を直したら、その不具合で落ちるテストを同じ PR に足す
 
