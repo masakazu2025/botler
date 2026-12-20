@@ -25,12 +25,6 @@ import (
 // REST の API。取り決めは docs/api/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。
 // 設定の "rest" の節がなければ起動しない（main.go）。
 
-const (
-	restMaxBodyBytes = 1 << 20
-	restMaxIDLen     = 128
-	restSendAttempts = 3
-)
-
 type Handler struct {
 	s         *orch.Orch
 	version   string
@@ -39,7 +33,9 @@ type Handler struct {
 	resultURL string
 	rawToken  string
 	client    *http.Client
-	retryWait []time.Duration  // 送り直しの前の待ち（restSendAttempts-1 個）
+	cfg       config.Rest
+	attempts  int
+	retryWait []time.Duration  // 送り直しの前の待ち（attempts-1 個）
 	now       func() time.Time // sent_at の時刻。テストでは差し替える
 	logf      func(format string, a ...interface{})
 
@@ -54,6 +50,12 @@ func New(s *orch.Orch, rc config.Rest, version string) (*Handler, error) {
 		return nil, fmt.Errorf("%s", strings.Join(probs, "\n"))
 	}
 	nets, _ := config.ParseAllow(rc.Allow)
+	secs := func(n int) time.Duration { return time.Duration(n) * time.Second }
+	var retryWait []time.Duration
+	for i := 0; i < rc.SendAttempts-1; i++ {
+		w := rc.SendRetryWaitSec
+		retryWait = append(retryWait, secs(w[minInt(i, len(w)-1)]))
+	}
 	return &Handler{
 		s:         s,
 		version:   version,
@@ -61,8 +63,10 @@ func New(s *orch.Orch, rc config.Rest, version string) (*Handler, error) {
 		rawToken:  rc.Token,
 		allow:     nets,
 		resultURL: rc.ResultURL,
-		client:    &http.Client{Timeout: 30 * time.Second},
-		retryWait: []time.Duration{2 * time.Second, 10 * time.Second},
+		client:    &http.Client{Timeout: secs(rc.SendTimeoutSec)},
+		cfg:       rc,
+		attempts:  rc.SendAttempts,
+		retryWait: retryWait,
 		now:       time.Now,
 		logf: func(format string, a ...interface{}) {
 			fmt.Fprintf(os.Stderr, "botler agent: rest: "+format+"\n", a...)
@@ -76,12 +80,19 @@ func (r *Handler) HTTPServer(addr string) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           r,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: time.Duration(r.cfg.ReadHeaderTimeoutSec) * time.Second,
+		ReadTimeout:       time.Duration(r.cfg.ReadTimeoutSec) * time.Second,
+		WriteTimeout:      time.Duration(r.cfg.WriteTimeoutSec) * time.Second,
+		IdleTimeout:       time.Duration(r.cfg.IdleTimeoutSec) * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func (r *Handler) allowed(remote string) bool {
@@ -144,9 +155,9 @@ func (r *Handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// restIDOK は ID に使える文字だけで、1〜restMaxIDLen 文字かを見る。
-func restIDOK(id string) bool {
-	if id == "" || len(id) > restMaxIDLen {
+// restIDOK は ID に使える文字だけで、1〜maxLen 文字かを見る。
+func restIDOK(id string, maxLen int) bool {
+	if id == "" || len(id) > maxLen {
 		return false
 	}
 	for _, c := range id {
@@ -169,10 +180,10 @@ func knownTool(name string) bool {
 }
 
 func (r *Handler) handleCommand(w http.ResponseWriter, req *http.Request) {
-	body, err := ioutil.ReadAll(http.MaxBytesReader(w, req.Body, restMaxBodyBytes))
+	body, err := ioutil.ReadAll(http.MaxBytesReader(w, req.Body, int64(r.cfg.MaxBodyBytes)))
 	if err != nil {
 		r.logf("断った（本文が読めない・大きすぎる）：%s", req.RemoteAddr)
-		restErr(w, http.StatusBadRequest, "invalid_argument", "本文が読めない、または 1 MiB を超えている")
+		restErr(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("本文が読めない、または %d バイトを超えている", r.cfg.MaxBodyBytes))
 		return
 	}
 	var c struct {
@@ -185,9 +196,9 @@ func (r *Handler) handleCommand(w http.ResponseWriter, req *http.Request) {
 		restErr(w, http.StatusBadRequest, "invalid_argument", "JSON として読めない")
 		return
 	}
-	if !restIDOK(c.ID) {
+	if !restIDOK(c.ID, r.cfg.MaxIDLen) {
 		r.logf("断った（id が使えない）：%s", req.RemoteAddr)
-		restErr(w, http.StatusBadRequest, "invalid_argument", "id は 1〜128 文字の A-Z a-z 0-9 . _ - : だけ")
+		restErr(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("id は 1〜%d 文字の A-Z a-z 0-9 . _ - : だけ", r.cfg.MaxIDLen))
 		return
 	}
 	if !knownTool(c.Tool) {
@@ -293,7 +304,7 @@ func (r *Handler) NotifyStarted() {
 // 2xx でなければ間をあけて送り直す。全部だめなら結果は捨て、画像（png）をキャプチャ時刻の名前で shots に書き、stderr に 1 行出す。
 func (r *Handler) deliver(label, typ string, body interface{}, png []byte, takenAt time.Time) {
 	var last string
-	for i := 0; i < restSendAttempts; i++ {
+	for i := 0; i < r.attempts; i++ {
 		if i > 0 {
 			time.Sleep(r.retryWait[i-1])
 		}
@@ -313,7 +324,7 @@ func (r *Handler) deliver(label, typ string, body interface{}, png []byte, taken
 		resp, err := r.client.Do(req)
 		if err != nil {
 			last = err.Error()
-			r.logf("%sを送れない（%d/%d 回目）：id=%s %v", typ, i+1, restSendAttempts, label, err)
+			r.logf("%sを送れない（%d/%d 回目）：id=%s %v", typ, i+1, r.attempts, label, err)
 			continue
 		}
 		io.Copy(ioutil.Discard, io.LimitReader(resp.Body, 1<<16))
@@ -323,7 +334,7 @@ func (r *Handler) deliver(label, typ string, body interface{}, png []byte, taken
 			return
 		}
 		last = resp.Status
-		r.logf("%sを送れない（%d/%d 回目）：id=%s %s", typ, i+1, restSendAttempts, label, resp.Status)
+		r.logf("%sを送れない（%d/%d 回目）：id=%s %s", typ, i+1, r.attempts, label, resp.Status)
 	}
 	var written []string
 	if png != nil {

@@ -12,7 +12,6 @@ import (
 
 const (
 	minTimeoutSec = 1
-	AfterKillWait = 3 * time.Second // 止めたあと、終わるのを待つ長さ
 )
 
 // ExecArgs は exec_command の検査済みの引数。
@@ -21,6 +20,8 @@ type ExecArgs struct {
 	Shell      string // "cmd" か "powershell"
 	TimeoutSec int
 	MaxOutput  int // 0 は上限なし
+
+	AfterKillWait time.Duration // 時間切れで止めたあと、終わるのを待つ長さ
 }
 
 // execResult は走らせた結果。
@@ -35,8 +36,9 @@ type execResult struct {
 type ExecLimits struct {
 	Tool                            string
 	DefTimeout, MaxTimeout          int
-	DefMaxOut, MinMaxOut, MaxMaxOut int  // MinMaxOut は max_output_bytes の下限（0 なら上限なしを許す）、MaxMaxOut は上限
-	ZeroTimeout                     bool // timeout_sec の 0 を「時間切れなし」として許す
+	DefMaxOut, MinMaxOut, MaxMaxOut int           // MinMaxOut は max_output_bytes の下限（0 なら上限なしを許す）、MaxMaxOut は上限
+	ZeroTimeout                     bool          // timeout_sec の 0 を「時間切れなし」として許す
+	AfterKillWait                   time.Duration // 時間切れで止めたあと、終わるのを待つ長さ
 }
 
 // ParseExecArgs は exec_command 系の引数を読んで確かめる。
@@ -50,7 +52,7 @@ func ParseExecArgs(raw json.RawMessage, lim ExecLimits) (ExecArgs, error) {
 	if err := DecodeArgs(raw, &a); err != nil || a.Command == nil {
 		return ExecArgs{}, fmt.Errorf("%s には文字列の command が要る", lim.Tool)
 	}
-	r := ExecArgs{Command: *a.Command, Shell: "cmd", TimeoutSec: lim.DefTimeout, MaxOutput: lim.DefMaxOut}
+	r := ExecArgs{Command: *a.Command, Shell: "cmd", TimeoutSec: lim.DefTimeout, MaxOutput: lim.DefMaxOut, AfterKillWait: lim.AfterKillWait}
 	if strings.TrimSpace(r.Command) == "" {
 		return r, fmt.Errorf("command が空")
 	}
@@ -167,7 +169,7 @@ func runCommand(a ExecArgs) (execResult, error) {
 		p.Kill()
 		select {
 		case werr = <-p.Waited():
-		case <-time.After(AfterKillWait):
+		case <-time.After(a.AfterKillWait):
 		}
 	}
 	p.Finish()

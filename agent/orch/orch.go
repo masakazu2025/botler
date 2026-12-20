@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"botler/agent/config"
 	"botler/agent/tools"
@@ -58,7 +59,8 @@ func (s *Orch) ShotsRoot() string {
 // execCommandLimits は exec_command の引数の範囲。値は設定（config）から来る。
 func execCommandLimits(c config.ExecCommand) tools.ExecLimits {
 	return tools.ExecLimits{Tool: "exec_command", DefTimeout: c.DefaultTimeoutSec, MaxTimeout: c.MaxTimeoutSec,
-		DefMaxOut: c.DefaultMaxOutputBytes, MinMaxOut: 0, MaxMaxOut: c.MaxMaxOutputBytes, ZeroTimeout: false}
+		DefMaxOut: c.DefaultMaxOutputBytes, MinMaxOut: 0, MaxMaxOut: c.MaxMaxOutputBytes, ZeroTimeout: false,
+		AfterKillWait: time.Duration(c.AfterKillWaitSec) * time.Second}
 }
 
 // CallTool は tool を 1 つ動かす。

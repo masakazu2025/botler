@@ -72,10 +72,13 @@ func (f *fakeWin) BringToTop(h uintptr) {
 }
 func (f *fakeWin) IsForeground(h uintptr) bool { return f.foreground }
 
+// testWaits は config の既定値と同じ待ち。
+var testWaits = InputWaits{ClickWait: 30 * time.Millisecond, KeyWait: 20 * time.Millisecond, ForegroundTries: 10, ForegroundTryWait: 50 * time.Millisecond}
+
 // newRealInput は待たない realInput。待ちは waits に残す。
 func newRealInput(f *fakeWin) (realInput, *[]time.Duration) {
 	var waits []time.Duration
-	return realInput{w: f, sleep: func(d time.Duration) { waits = append(waits, d) }}, &waits
+	return realInput{w: f, waits: testWaits, sleep: func(d time.Duration) { waits = append(waits, d) }}, &waits
 }
 
 func twoMonitors() *fakeWin {

@@ -72,15 +72,17 @@ func TestConfigPartial(t *testing.T) {
 
 func TestConfigFull(t *testing.T) {
 	c, err := Parse([]byte(`{
-		"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":0,"max_max_output_bytes":1000},
-		"jobs":{"max_running":1,"max_finished":2,"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80},
+		"exec_command":{"default_timeout_sec":5,"max_timeout_sec":50,"default_max_output_bytes":0,"max_max_output_bytes":1000,"after_kill_wait_sec":4},
+		"jobs":{"max_running":1,"max_finished":2,"default_timeout_sec":7,"max_timeout_sec":70,"default_max_output_bytes":8,"max_max_output_bytes":80,"after_kill_wait_sec":6,"stop_wait_sec":9},
+		"input":{"click_wait_ms":60,"key_wait_ms":0,"foreground_tries":20,"foreground_try_wait_ms":100},
 		"screenshot":{"dir":"x"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
-		ExecCommand{5, 50, 0, 1000},
-		Jobs{1, 2, 7, 70, 8, 80},
+		ExecCommand{5, 50, 0, 1000, 4},
+		Jobs{1, 2, 7, 70, 8, 80, 6, 9},
+		Input{60, 0, 20, 100},
 		Screenshot{"x"},
 		nil,
 	}
@@ -113,6 +115,14 @@ func TestConfigBad(t *testing.T) {
 		{`{"jobs":{"default_max_output_bytes":0}}`, "jobs.default_max_output_bytes：0"},
 		{`{"jobs":{"default_max_output_bytes":1048577}}`, "jobs.default_max_output_bytes：1048577 は上限"},
 		{`{"screenshot":{"dir":"  "}}`, "screenshot.dir：空"},
+		{`{"exec_command":{"after_kill_wait_sec":0}}`, "exec_command.after_kill_wait_sec：0"},
+		{`{"jobs":{"after_kill_wait_sec":0}}`, "jobs.after_kill_wait_sec：0"},
+		{`{"jobs":{"stop_wait_sec":0}}`, "jobs.stop_wait_sec：0"},
+		{`{"input":{"click_wait_ms":-1}}`, "input.click_wait_ms：-1"},
+		{`{"input":{"key_wait_ms":-1}}`, "input.key_wait_ms：-1"},
+		{`{"input":{"foreground_tries":0}}`, "input.foreground_tries：0"},
+		{`{"input":{"foreground_try_wait_ms":-1}}`, "input.foreground_try_wait_ms：-1"},
+		{`{"input":{"foreground_tries":"10"}}`, "input.foreground_tries：型が違う"},
 	}
 	for _, c := range cases {
 		_, err := Parse([]byte(c.in))
@@ -176,12 +186,53 @@ func TestRestConfig(t *testing.T) {
 	}
 }
 
+func TestRestOptionalKeys(t *testing.T) {
+	req := `"listen":"192.168.1.10:8750","token":"` + testToken + `","allow":["1.2.3.4"],"result_url":"http://a:1/"`
+	c, err := Parse([]byte(`{"rest":{` + req + `}}`))
+	want := DefaultRest()
+	want.Listen, want.Token, want.Allow, want.ResultURL = "192.168.1.10:8750", testToken, []string{"1.2.3.4"}, "http://a:1/"
+	if err != nil || !reflect.DeepEqual(c.Rest, want) {
+		t.Errorf("省略したら既定値：%v %+v", err, c.Rest)
+	}
+	c, err = Parse([]byte(`{"rest":{` + req + `,"send_attempts":5,"send_retry_wait_sec":[1],"send_timeout_sec":60,"max_body_bytes":2048,"max_id_len":32,` +
+		`"read_header_timeout_sec":1,"read_timeout_sec":2,"write_timeout_sec":3,"idle_timeout_sec":4}}`))
+	if err != nil || c.Rest.SendAttempts != 5 || !reflect.DeepEqual(c.Rest.SendRetryWaitSec, []int{1}) || c.Rest.SendTimeoutSec != 60 ||
+		c.Rest.MaxBodyBytes != 2048 || c.Rest.MaxIDLen != 32 || c.Rest.ReadHeaderTimeoutSec != 1 || c.Rest.ReadTimeoutSec != 2 ||
+		c.Rest.WriteTimeoutSec != 3 || c.Rest.IdleTimeoutSec != 4 {
+		t.Errorf("変えられる：%v %+v", err, c.Rest)
+	}
+	for _, k := range []string{"send_attempts", "send_timeout_sec", "max_body_bytes", "max_id_len", "read_header_timeout_sec", "read_timeout_sec", "write_timeout_sec", "idle_timeout_sec"} {
+		_, err := Parse([]byte(`{"rest":{` + req + `,"` + k + `":0}}`))
+		if err == nil || !strings.Contains(err.Error(), "rest."+k+"：0 は小さすぎる") {
+			t.Errorf("%s：%v", k, err)
+		}
+	}
+	for _, in := range []string{`[]`, `[0]`, `[2,-1]`} {
+		_, err := Parse([]byte(`{"rest":{` + req + `,"send_retry_wait_sec":` + in + `}}`))
+		if err == nil || !strings.Contains(err.Error(), "rest.send_retry_wait_sec") {
+			t.Errorf("%s：%v", in, err)
+		}
+	}
+}
+
 func TestRestExampleConfig(t *testing.T) {
 	data, err := ioutil.ReadFile("../botler.rest.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := Parse(data); err != nil || c.Rest == nil {
-		t.Errorf("REST のサンプルが読めない：%v", err)
+	c, err := Parse(data)
+	if err != nil || c.Rest == nil {
+		t.Fatalf("REST のサンプルが読めない：%v", err)
+	}
+	// 省略できる項目は、既定値をすべて書いてある
+	want := DefaultRest()
+	want.Listen, want.Token, want.Allow, want.ResultURL = c.Rest.Listen, c.Rest.Token, c.Rest.Allow, c.Rest.ResultURL
+	if !reflect.DeepEqual(c.Rest, want) {
+		t.Errorf("省略できる項目は既定値のはず：%+v", c.Rest)
+	}
+	var m map[string]map[string]interface{}
+	json.Unmarshal(data, &m)
+	if got, all := len(m["rest"]), reflect.TypeOf(Rest{}).NumField(); got != all {
+		t.Errorf("サンプルの rest のキーは %d 個、項目は %d 個", got, all)
 	}
 }
