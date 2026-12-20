@@ -3,6 +3,7 @@
 Windows の画面操作とコマンド実行を、LAN 内の Server から REST API で受け付けるエージェント。結果は Server に POST で返す。
 
 - アーキテクチャ（ディレクトリ構成・レイヤー構成）：[docs/architecture.md](docs/architecture.md)
+- コーディングの決まり（指針・細則・合格ライン）：[docs/coding.md](docs/coding.md)
 - API リファレンス：[docs/api/](docs/api/README.md)
 - 設定リファレンス：[docs/config.md](docs/config.md)
 - ADR：[docs/adr/](docs/adr/)
