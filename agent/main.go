@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	"botler/agent/config"
 	"botler/agent/orch"
@@ -13,6 +14,13 @@ import (
 	"botler/agent/tools"
 	"botler/agent/win"
 )
+
+// inputWaits は設定の入力の待ちを、tools に渡す形にする。
+func inputWaits(c config.Input) tools.InputWaits {
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	return tools.InputWaits{ClickWait: ms(c.ClickWaitMs), KeyWait: ms(c.KeyWaitMs),
+		ForegroundTries: c.ForegroundTries, ForegroundTryWait: ms(c.ForegroundTryWaitMs)}
+}
 
 // version は Agent のバージョン。ビルドのとき -ldflags "-X main.version=..." で埋め込む。
 var version = "dev"
@@ -32,7 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 	win.Init()
-	s := orch.New(cfg, orch.Deps{Input: tools.NewInput()})
+	s := orch.New(cfg, orch.Deps{Input: tools.NewInput(inputWaits(cfg.Input))})
 	rs, err := rest.New(s, *cfg.Rest, version)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "botler agent: 設定が使えない。"+err.Error())

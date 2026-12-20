@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	jobStopWait        = 5 * time.Second
 	jobStateRunning    = "running"
 	jobStateExited     = "exited"
 	jobStateTimedOut   = "timed_out"
@@ -26,7 +25,8 @@ const (
 // jobLimits は start_job の kind=exec_command の引数の範囲。メモリを守るため、出力の上限なし（0）は受けない。
 func jobLimits(c config.Jobs) tools.ExecLimits {
 	return tools.ExecLimits{Tool: execCommandKindKey, DefTimeout: c.DefaultTimeoutSec, MaxTimeout: c.MaxTimeoutSec,
-		DefMaxOut: c.DefaultMaxOutputBytes, MinMaxOut: 1, MaxMaxOut: c.MaxMaxOutputBytes, ZeroTimeout: true}
+		DefMaxOut: c.DefaultMaxOutputBytes, MinMaxOut: 1, MaxMaxOut: c.MaxMaxOutputBytes, ZeroTimeout: true,
+		AfterKillWait: time.Duration(c.AfterKillWaitSec) * time.Second}
 }
 
 // jobKinds は start_job が受ける kind の一覧（許可の一覧はここ 1 か所）。
@@ -98,7 +98,7 @@ type jobManager struct {
 }
 
 // start は上限を確かめて起動し、job_id を返す。上限を超えるときは起動しない。
-func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, error) {
+func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int, afterKillWait time.Duration) (int, error) {
 	m.mu.Lock()
 	if m.running >= maxRunning {
 		m.mu.Unlock()
@@ -129,12 +129,12 @@ func (m *jobManager) start(st jobStarter, maxRunning, maxFinished int) (int, err
 	}
 	m.jobs[j.id] = j
 	m.mu.Unlock()
-	go m.watch(j, timeoutSec, maxFinished)
+	go m.watch(j, timeoutSec, maxFinished, afterKillWait)
 	return j.id, nil
 }
 
 // watch は子の終わり（または時間切れ）を見張り、出力を読み終えてから state を決める。
-func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
+func (m *jobManager) watch(j *job, timeoutSec, maxFinished int, afterKillWait time.Duration) {
 	p := j.p
 	// timeoutSec が 0 なら時間切れの見張りを付けない（nil のチャンネルは選ばれない）
 	var timeout <-chan time.Time
@@ -153,7 +153,7 @@ func (m *jobManager) watch(j *job, timeoutSec, maxFinished int) {
 		p.kill()
 		select {
 		case werr = <-p.waitCh():
-		case <-time.After(tools.AfterKillWait):
+		case <-time.After(afterKillWait):
 		}
 	}
 	// 本体が終わったので、すぐ上限の数から外す。出力の読み残しはこのあと裏で読み終える
@@ -222,7 +222,7 @@ func (s *Orch) startJob(args json.RawMessage) tools.Out {
 	if err != nil {
 		return tools.Invalid("起動していない。args がおかしい：" + err.Error())
 	}
-	id, err := s.jobs.start(st, s.cfg.Jobs.MaxRunning, s.cfg.Jobs.MaxFinished)
+	id, err := s.jobs.start(st, s.cfg.Jobs.MaxRunning, s.cfg.Jobs.MaxFinished, time.Duration(s.cfg.Jobs.AfterKillWaitSec)*time.Second)
 	if err != nil {
 		return tools.FromErr("", err)
 	}
@@ -287,7 +287,7 @@ func (s *Orch) stopJob(args json.RawMessage) tools.Out {
 	j.p.kill()
 	select {
 	case <-j.done:
-	case <-time.After(jobStopWait):
+	case <-time.After(time.Duration(s.cfg.Jobs.StopWaitSec) * time.Second):
 		return data(jobStateRunning) // 止める指示は出したが、後始末がまだ。job_status で見る
 	}
 	return data(jobStateStopped)

@@ -9,15 +9,20 @@ import (
 const (
 	vkMenu = 0x12 // ALT
 
-	clickWait         = 30 * time.Millisecond // カーソルを動かしたあと・ボタンの上げ下げのあとの待ち
-	keyWait           = 20 * time.Millisecond // キーの上げ下げのあとの待ち
-	foregroundTries   = 10
-	foregroundTryWait = 50 * time.Millisecond
 )
+
+// InputWaits は入力の待ち時間と回数。値は設定（config）から来る。
+type InputWaits struct {
+	ClickWait         time.Duration // カーソルを動かしたあと・ボタンの上げ下げのあとの待ち
+	KeyWait           time.Duration // キーの上げ下げのあとの待ち
+	ForegroundTries   int           // 前面になったかを見る回数
+	ForegroundTryWait time.Duration // 前面になったかを見る間隔
+}
 
 // realInput は winAPI だけを呼んで、入力を送る手順を組む。
 type realInput struct {
 	w     winAPI
+	waits InputWaits
 	sleep func(time.Duration) // nil なら time.Sleep。テストでは差し替えて待たない
 }
 
@@ -49,12 +54,12 @@ func (r realInput) Click(x, y int) error {
 	if err := r.w.SetCursorPos(x, y); err != nil {
 		return err
 	}
-	r.nap(clickWait)
+	r.nap(r.waits.ClickWait)
 	for _, up := range []bool{false, true} {
 		if err := r.w.MouseLeft(up); err != nil {
 			return err
 		}
-		r.nap(clickWait)
+		r.nap(r.waits.ClickWait)
 	}
 	return nil
 }
@@ -63,18 +68,18 @@ func (r realInput) sendKey(vk uint16, up bool) error {
 	if err := r.w.SendKey(vk, up); err != nil {
 		return err
 	}
-	r.nap(keyWait)
+	r.nap(r.waits.KeyWait)
 	return nil
 }
 
 func (r realInput) PressKey(k KeyCombo) error { return sendCombo(k, r.sendKey) }
 
 func (r realInput) waitForeground(h uintptr) bool {
-	for i := 0; i < foregroundTries; i++ {
+	for i := 0; i < r.waits.ForegroundTries; i++ {
 		if r.w.IsForeground(h) {
 			return true
 		}
-		r.nap(foregroundTryWait)
+		r.nap(r.waits.ForegroundTryWait)
 	}
 	return false
 }

@@ -3,7 +3,8 @@
     "default_timeout_sec": 30,
     "max_timeout_sec": 600,
     "default_max_output_bytes": 65536,
-    "max_max_output_bytes": 1073741824
+    "max_max_output_bytes": 1073741824,
+    "after_kill_wait_sec": 3
   },
   "jobs": {
     "max_running": 3,
@@ -11,7 +12,15 @@
     "default_timeout_sec": 600,
     "max_timeout_sec": 3600,
     "default_max_output_bytes": 65536,
-    "max_max_output_bytes": 1048576
+    "max_max_output_bytes": 1048576,
+    "after_kill_wait_sec": 3,
+    "stop_wait_sec": 5
+  },
+  "input": {
+    "click_wait_ms": 30,
+    "key_wait_ms": 20,
+    "foreground_tries": 10,
+    "foreground_try_wait_ms": 50
   },
   "screenshot": {
     "dir": "shots"

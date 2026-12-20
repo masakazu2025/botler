@@ -117,6 +117,13 @@ func newRestEnv(t *testing.T, allow []string) *restEnv {
 	return newRestEnvInput(t, allow, &fake.Input{})
 }
 
+// testRest は必須の 4 項目に省略できる項目の既定値を足した設定。
+func testRest(allow []string, resultURL string) config.Rest {
+	rc := config.DefaultRest()
+	rc.Listen, rc.Token, rc.Allow, rc.ResultURL = "127.0.0.1:8750", testToken, allow, resultURL
+	return *rc
+}
+
 func newRestEnvInput(t *testing.T, allow []string, in tools.Input) *restEnv {
 	t.Helper()
 	dir, err := ioutil.TempDir("", "restshots")
@@ -127,7 +134,7 @@ func newRestEnvInput(t *testing.T, allow []string, in tools.Input) *restEnv {
 	e.sts = httptest.NewServer(e.sink)
 	e.in, e.shooter = in, &fake.Shooter{}
 	s := orch.New(config.Default(), orch.Deps{Input: in, Shooter: e.shooter, ShotDir: dir})
-	rs, err := New(s, config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: allow, ResultURL: e.sts.URL + "/results"}, "dev")
+	rs, err := New(s, testRest(allow, e.sts.URL+"/results"), "dev")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +265,7 @@ func TestRestBadRequests(t *testing.T) {
 		`not json`, `{"id":"","tool":"click"}`, `{"id":"a b","tool":"click"}`,
 		`{"id":"` + strings.Repeat("x", 200) + `","tool":"click"}`,
 		`{"id":"a","tool":"nope"}`, `{"tool":"click"}`,
-		`{"id":"a","tool":"click","arguments":{},"pad":"` + strings.Repeat("x", restMaxBodyBytes) + `"}`,
+		`{"id":"a","tool":"click","arguments":{},"pad":"` + strings.Repeat("x", config.DefaultRest().MaxBodyBytes) + `"}`,
 	} {
 		c, body := e.post(t, testToken, b)
 		if c != 400 {
@@ -452,7 +459,7 @@ func TestRestFailedDeliveryDropsResultWritesShots(t *testing.T) {
 	e.sink.status = 500
 	e.post(t, testToken, `{"id":"s2","tool":"screenshot"}`)
 	e.rs.wg.Wait()
-	if e.sink.hits != restSendAttempts {
+	if e.sink.hits != e.rs.attempts {
 		t.Errorf("送った回数 %d", e.sink.hits)
 	}
 	left := shotFiles(e.dir)
@@ -479,7 +486,7 @@ func TestRestFailedDeliveryWithoutImage(t *testing.T) {
 	e.sink.status = 500
 	e.post(t, testToken, `{"id":"c9","tool":"click","arguments":{"x":1,"y":1}}`)
 	e.rs.wg.Wait()
-	if e.sink.hits != restSendAttempts || len(shotFiles(e.dir)) != 0 {
+	if e.sink.hits != e.rs.attempts || len(shotFiles(e.dir)) != 0 {
 		t.Errorf("hits=%d files=%v", e.sink.hits, shotFiles(e.dir))
 	}
 }
@@ -498,8 +505,8 @@ func TestRestRetryThenSuccess(t *testing.T) {
 	if left := shotFiles(e.dir); len(left) != 0 {
 		t.Errorf("送れたのに保存した：%v", left)
 	}
-	if rs, err := New(orch.New(config.Default(), orch.Deps{}), config.Rest{Listen: "127.0.0.1:8750", Token: testToken, Allow: []string{"127.0.0.1"}, ResultURL: "http://127.0.0.1:1/"}, "test"); err != nil ||
-		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || restSendAttempts != 3 {
+	if rs, err := New(orch.New(config.Default(), orch.Deps{}), testRest([]string{"127.0.0.1"}, "http://127.0.0.1:1/"), "test"); err != nil ||
+		len(rs.retryWait) != 2 || rs.retryWait[0] != 2*time.Second || rs.retryWait[1] != 10*time.Second || rs.attempts != 3 {
 		t.Errorf("既定のリトライ：%v %v", rs, err)
 	}
 }
@@ -547,7 +554,7 @@ func TestRestNotifyStartedFails(t *testing.T) {
 	e.sink.status = 503
 	e.rs.NotifyStarted()
 	e.rs.wg.Wait()
-	if e.sink.hits != restSendAttempts {
+	if e.sink.hits != e.rs.attempts {
 		t.Errorf("送った回数 %d", e.sink.hits)
 	}
 	e.lmu.Lock()

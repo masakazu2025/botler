@@ -28,6 +28,7 @@ type ExecCommand struct {
 	MaxTimeoutSec         int `json:"max_timeout_sec"`
 	DefaultMaxOutputBytes int `json:"default_max_output_bytes"`
 	MaxMaxOutputBytes     int `json:"max_max_output_bytes"`
+	AfterKillWaitSec      int `json:"after_kill_wait_sec"` // 時間切れで止めたあと、終わるのを待つ秒数
 }
 
 type Jobs struct {
@@ -37,6 +38,16 @@ type Jobs struct {
 	MaxTimeoutSec         int `json:"max_timeout_sec"`
 	DefaultMaxOutputBytes int `json:"default_max_output_bytes"`
 	MaxMaxOutputBytes     int `json:"max_max_output_bytes"`
+	AfterKillWaitSec      int `json:"after_kill_wait_sec"` // 時間切れで止めたあと、終わるのを待つ秒数
+	StopWaitSec           int `json:"stop_wait_sec"`       // stop_job が、止まるのを待つ秒数
+}
+
+// Input は入力（click・press_key・focus_window）の待ち時間と回数。
+type Input struct {
+	ClickWaitMs         int `json:"click_wait_ms"`          // カーソルを動かしたあと・ボタンの上げ下げのあとの待ち
+	KeyWaitMs           int `json:"key_wait_ms"`            // キーの上げ下げのあとの待ち
+	ForegroundTries     int `json:"foreground_tries"`       // 前面になったかを見る回数
+	ForegroundTryWaitMs int `json:"foreground_try_wait_ms"` // 前面になったかを見る間隔
 }
 
 type Screenshot struct {
@@ -46,6 +57,7 @@ type Screenshot struct {
 type Config struct {
 	ExecCommand ExecCommand `json:"exec_command"`
 	Jobs        Jobs        `json:"jobs"`
+	Input       Input       `json:"input"`
 	Screenshot  Screenshot  `json:"screenshot"`
 	Rest        *Rest       `json:"rest,omitempty"` // nil なら REST の設定がないので、起動しない
 }
@@ -53,8 +65,9 @@ type Config struct {
 // Default は設定がないときの値（今までの値）。
 func Default() Config {
 	return Config{
-		ExecCommand: ExecCommand{30, 600, 65536, 1 << 30},
-		Jobs:        Jobs{3, 16, 600, 3600, 65536, 1 << 20},
+		ExecCommand: ExecCommand{30, 600, 65536, 1 << 30, 3},
+		Jobs:        Jobs{3, 16, 600, 3600, 65536, 1 << 20, 3, 5},
+		Input:       Input{30, 20, 10, 50},
 		Screenshot:  Screenshot{"shots"},
 	}
 }
@@ -83,7 +96,7 @@ func Parse(data []byte) (Config, error) {
 	groups := []struct {
 		name string
 		dst  interface{}
-	}{{"exec_command", &c.ExecCommand}, {"jobs", &c.Jobs}, {"screenshot", &c.Screenshot}}
+	}{{"exec_command", &c.ExecCommand}, {"jobs", &c.Jobs}, {"input", &c.Input}, {"screenshot", &c.Screenshot}}
 	var probs []string
 	known := map[string]bool{}
 	for _, g := range groups {
@@ -100,7 +113,7 @@ func Parse(data []byte) (Config, error) {
 	}
 	known["rest"] = true
 	if raw, ok := top["rest"]; ok {
-		rc := &Rest{}
+		rc := DefaultRest()
 		gd := json.NewDecoder(bytes.NewReader(raw))
 		gd.DisallowUnknownFields()
 		if err := gd.Decode(rc); err != nil {
@@ -118,7 +131,7 @@ func Parse(data []byte) (Config, error) {
 	}
 	sort.Strings(unknown)
 	for _, k := range unknown {
-		probs = append(probs, k+"：知らないキー（exec_command・jobs・screenshot・rest のどれか）")
+		probs = append(probs, k+"：知らないキー（exec_command・jobs・input・screenshot・rest のどれか）")
 	}
 	if len(probs) > 0 {
 		return c, fmt.Errorf("%s", strings.Join(probs, "\n"))
@@ -192,6 +205,7 @@ func (c Config) Validate() []string {
 	if atLeast(k+"default_max_output_bytes", e.DefaultMaxOutputBytes, 0) && okM {
 		within(k+"default_max_output_bytes", e.DefaultMaxOutputBytes, 0, "max_max_output_bytes", e.MaxMaxOutputBytes)
 	}
+	atLeast(k+"after_kill_wait_sec", e.AfterKillWaitSec, 1)
 
 	j := c.Jobs
 	k = "jobs."
@@ -205,6 +219,15 @@ func (c Config) Validate() []string {
 	if atLeast(k+"default_max_output_bytes", j.DefaultMaxOutputBytes, 1) && okM {
 		within(k+"default_max_output_bytes", j.DefaultMaxOutputBytes, 1, "max_max_output_bytes", j.MaxMaxOutputBytes)
 	}
+	atLeast(k+"after_kill_wait_sec", j.AfterKillWaitSec, 1)
+	atLeast(k+"stop_wait_sec", j.StopWaitSec, 1)
+
+	in := c.Input
+	k = "input."
+	atLeast(k+"click_wait_ms", in.ClickWaitMs, 0)
+	atLeast(k+"key_wait_ms", in.KeyWaitMs, 0)
+	atLeast(k+"foreground_tries", in.ForegroundTries, 1)
+	atLeast(k+"foreground_try_wait_ms", in.ForegroundTryWaitMs, 0)
 
 	s := c.Screenshot
 	k = "screenshot."
@@ -246,6 +269,26 @@ type Rest struct {
 	Token     string   `json:"token"`
 	Allow     []string `json:"allow"`
 	ResultURL string   `json:"result_url"`
+
+	// ここから下は省略できる。省略したら DefaultRest の値になる。
+	SendAttempts         int   `json:"send_attempts"`           // 結果を送る回数（最初の 1 回を含む）
+	SendRetryWaitSec     []int `json:"send_retry_wait_sec"`     // 送り直しの前の待ち。i 回目の送り直しは i 番目、足りなければ最後の値
+	SendTimeoutSec       int   `json:"send_timeout_sec"`        // 送信 1 回のタイムアウト
+	MaxBodyBytes         int   `json:"max_body_bytes"`          // 受ける本文の上限
+	MaxIDLen             int   `json:"max_id_len"`              // id の最大の長さ
+	ReadHeaderTimeoutSec int   `json:"read_header_timeout_sec"` // HTTP サーバーのタイムアウト
+	ReadTimeoutSec       int   `json:"read_timeout_sec"`
+	WriteTimeoutSec      int   `json:"write_timeout_sec"`
+	IdleTimeoutSec       int   `json:"idle_timeout_sec"`
+}
+
+// DefaultRest は rest の省略できる項目に、今までの値を入れた Rest（必須の 4 項目は空）。
+func DefaultRest() *Rest {
+	return &Rest{
+		SendAttempts: 3, SendRetryWaitSec: []int{2, 10}, SendTimeoutSec: 30,
+		MaxBodyBytes: 1 << 20, MaxIDLen: 128,
+		ReadHeaderTimeoutSec: 10, ReadTimeoutSec: 30, WriteTimeoutSec: 60, IdleTimeoutSec: 60,
+	}
 }
 
 // Validate は欠けているものとおかしいものを、キーごとに 1 行にして返す。
@@ -278,6 +321,25 @@ func (rc Rest) Validate() []string {
 	} else if u, err := url.Parse(rc.ResultURL); err != nil || u.Scheme != "http" || u.Host == "" || u.Hostname() == "" {
 		bad("result_url", "%q は書けない（http:// で始まる URL。https は使えない）", rc.ResultURL)
 	}
+	atLeast := func(key string, v int) {
+		if v < 1 {
+			bad(key, "%d は小さすぎる（1 以上）", v)
+		}
+	}
+	atLeast("send_attempts", rc.SendAttempts)
+	if len(rc.SendRetryWaitSec) == 0 {
+		bad("send_retry_wait_sec", "空にはできない（秒数の配列。例 [2, 10]）")
+	}
+	for i, w := range rc.SendRetryWaitSec {
+		atLeast(fmt.Sprintf("send_retry_wait_sec[%d]", i), w)
+	}
+	atLeast("send_timeout_sec", rc.SendTimeoutSec)
+	atLeast("max_body_bytes", rc.MaxBodyBytes)
+	atLeast("max_id_len", rc.MaxIDLen)
+	atLeast("read_header_timeout_sec", rc.ReadHeaderTimeoutSec)
+	atLeast("read_timeout_sec", rc.ReadTimeoutSec)
+	atLeast("write_timeout_sec", rc.WriteTimeoutSec)
+	atLeast("idle_timeout_sec", rc.IdleTimeoutSec)
 	return probs
 }
 

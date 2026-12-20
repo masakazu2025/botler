@@ -10,4 +10,4 @@ type Input interface {
 }
 
 // NewInput は Windows に入力を送る本物の Input。
-func NewInput() Input { return realInput{w: winReal{}} }
+func NewInput(w InputWaits) Input { return realInput{w: winReal{}, waits: w} }
