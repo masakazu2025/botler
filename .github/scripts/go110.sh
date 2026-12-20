@@ -47,7 +47,7 @@ if [ -n "$unformatted" ]; then
   exit 1
 fi
 
-bash "$scripts/agent-layers.sh" "$go" "$dest/agent/layers.txt"
+bash "$scripts/agent-layers.sh" "$go"
 
 for arch in amd64 386; do
   echo "== GOARCH=$arch"

@@ -29,7 +29,7 @@ func TestConfigEmptyObjectIsDefault(t *testing.T) {
 }
 
 func TestConfigExampleIsDefault(t *testing.T) {
-	data, err := ioutil.ReadFile("../../botler.example.json")
+	data, err := ioutil.ReadFile("../../examples/botler.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestRestOptionalKeys(t *testing.T) {
 }
 
 func TestRestExampleConfig(t *testing.T) {
-	data, err := ioutil.ReadFile("../../botler.rest.example.json")
+	data, err := ioutil.ReadFile("../../examples/botler.rest.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}

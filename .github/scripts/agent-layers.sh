@@ -2,14 +2,14 @@
 # botler の Agent のパッケージが、layers.txt に書いた向きだけを import しているかを確かめる（#104）。
 # go110.sh から、一時の GOPATH に写した agent/src のフォルダで呼ぶ（GOPATH・GOOS は go110.sh が決める）。
 #
-# 使い方：bash agent-layers.sh <go のパス> [layers.txt のパス]
-#   layers.txt（省くと今のフォルダの layers.txt）を読む。1 行が「パッケージ: import してよいパッケージ ...」。# から後は無視する
+# 使い方：bash agent-layers.sh <go のパス>
+#   今のフォルダの layers.txt を読む。1 行が「パッケージ: import してよいパッケージ ...」。# から後は無視する
 #   見るのは botler/agent/src の中どうしの import だけ（標準ライブラリは見ない）。テストの import も見る
 #   layers.txt にないパッケージと、書いていない向きは、すべて失敗にする
 set -euo pipefail
 
 go=${1:-go}
-layers=${2:-layers.txt}
+layers=layers.txt
 
 if [ ! -f "$layers" ]; then
   echo "agent: $layers がない" >&2
