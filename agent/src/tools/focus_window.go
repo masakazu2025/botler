@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 )
 
 // FocusQuery は focus_window の条件。指定したものはすべて満たす（AND）。nil は指定なし。

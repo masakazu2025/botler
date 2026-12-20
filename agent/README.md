@@ -33,12 +33,12 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 
 ## ビルド
 
-Go 1.10 で、Windows 向けに作る。Go 1.10 にはモジュールがないので、`agent` を GOPATH の `src\botler\agent` に写してからビルドする（リポジトリの根で）。
+Go 1.10 で、Windows 向けに作る。Go 1.10 にはモジュールがないので、`agent` を GOPATH の `src\botler\agent` に写し、Go のコードがある `src` でビルドする（リポジトリの根で）。
 
 ```
 set GOPATH=<作業用のフォルダー>
 xcopy /E /I agent %GOPATH%\src\botler\agent
-cd /d %GOPATH%\src\botler\agent
+cd /d %GOPATH%\src\botler\agent\src
 set GOOS=windows
 set GOARCH=386
 set CGO_ENABLED=0
@@ -59,7 +59,7 @@ GitHub Releases に、タグごとに exe を置く。β版のあいだは pre-r
 3. exe と設定の例を置いて、pre-release を作る
 
 ```
-gh release create agent/v<バージョン> --prerelease --title "Agent <バージョン>" botler-agent.exe agent/botler.example.json agent/botler.rest.example.json
+gh release create agent/v<バージョン> --prerelease --title "Agent <バージョン>" botler-agent.exe agent/examples/botler.example.json agent/examples/botler.rest.example.json
 ```
 
 ## テスト

@@ -1,6 +1,6 @@
 package tools
 
-import "botler/agent/win"
+import "botler/agent/src/win"
 
 // Shot は撮った生の画面。Shooter の引数と戻り値の型で、orch のテストが win を import せずに撮り手の代役を作れるようにする。
 type Shot = win.Shot

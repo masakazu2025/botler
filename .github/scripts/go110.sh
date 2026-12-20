@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # botler の Agent を Go 1.10 で確かめる。XP で動く実行ファイルを作れるのは Go 1.10 まで。
-# Go 1.10 にはモジュールがないので、agent を一時の GOPATH（src/botler/agent）に写してから実行する。
+# Go 1.10 にはモジュールがないので、agent を一時の GOPATH（src/botler/agent）に写し、その中の agent/src で実行する。
 # CI（agent の go110）とローカルで同じものを使う。
 #
 # 使い方（リポジトリの根で）：bash .github/scripts/go110.sh [--short]
@@ -30,7 +30,7 @@ git ls-files -co --exclude-standard -- agent | while IFS= read -r f; do
   [ -e "$f" ] && printf '%s\n' "$f"
 done | tar -cf - -T - | tar -xf - -C "$dest"
 
-cd "$dest/agent"
+cd "$dest/agent/src"
 export GOPATH="$work" GOOS=windows CGO_ENABLED=0
 
 dirs=$("$go" list -f '{{.Dir}}' ./... 2>/dev/null || true)

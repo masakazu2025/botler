@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"botler/agent/tools"
+	"botler/agent/src/tools"
 )
 
 // Input は呼ばれた内容を覚えるだけの入力。

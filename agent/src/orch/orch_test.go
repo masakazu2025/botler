@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"botler/agent/config"
-	"botler/agent/fake"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/fake"
+	"botler/agent/src/tools"
 )
 
 func knownTool(name string) bool {

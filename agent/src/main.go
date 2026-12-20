@@ -8,11 +8,11 @@ import (
 	"os"
 	"time"
 
-	"botler/agent/config"
-	"botler/agent/orch"
-	"botler/agent/rest"
-	"botler/agent/tools"
-	"botler/agent/win"
+	"botler/agent/src/config"
+	"botler/agent/src/orch"
+	"botler/agent/src/rest"
+	"botler/agent/src/tools"
+	"botler/agent/src/win"
 )
 
 // inputWaits は設定の入力の待ちを、tools に渡す形にする。

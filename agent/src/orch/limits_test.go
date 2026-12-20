@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"botler/agent/config"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/tools"
 )
 
 // withConfig は設定の JSON を読む。設定は Orch に渡して使う（共有の変数は書き換えない）。

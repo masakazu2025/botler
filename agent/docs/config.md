@@ -12,7 +12,7 @@
   - 型の違い
   - 範囲外の値（最小値より小さい・デフォルト値が上限より大きい・`screenshot.dir` が空）
   - `rest` の値が下表の条件に合わない（`rest` の省略できる項目の最小値も含む）
-- 例：[botler.example.json](../botler.example.json)（全部のデフォルト値を書いたサンプル。コピーして `botler.json` にし、変えたいところだけ残す。ほかは消してよい）、[botler.rest.example.json](../botler.rest.example.json)（`rest` の書き方）
+- 例：[botler.example.json](../examples/botler.example.json)（全部のデフォルト値を書いたサンプル。コピーして `botler.json` にし、変えたいところだけ残す。ほかは消してよい）、[botler.rest.example.json](../botler.rest.example.json)（`rest` の書き方）
 
 | キー | 型 | デフォルト値 | 説明 |
 |---|---|---|---|

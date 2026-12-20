@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # botler の Agent のパッケージが、layers.txt に書いた向きだけを import しているかを確かめる（#104）。
-# go110.sh から、一時の GOPATH に写した agent のフォルダで呼ぶ（GOPATH・GOOS は go110.sh が決める）。
+# go110.sh から、一時の GOPATH に写した agent/src のフォルダで呼ぶ（GOPATH・GOOS は go110.sh が決める）。
 #
 # 使い方：bash agent-layers.sh <go のパス>
 #   今のフォルダの layers.txt を読む。1 行が「パッケージ: import してよいパッケージ ...」。# から後は無視する
-#   見るのは botler/agent の中どうしの import だけ（標準ライブラリは見ない）。テストの import も見る
+#   見るのは botler/agent/src の中どうしの import だけ（標準ライブラリは見ない）。テストの import も見る
 #   layers.txt にないパッケージと、書いていない向きは、すべて失敗にする
 set -euo pipefail
 
@@ -37,7 +37,7 @@ fi
       if (!(pkg in known)) { printf "layers.txt にないパッケージ：%s\n", pkg > "/dev/stderr"; bad = 1; next }
       for (i = 2; i <= NF; i++) {
         dep = $i
-        if (dep == pkg || (dep != "botler/agent" && index(dep, "botler/agent/") != 1)) continue
+        if (dep == pkg || (dep != "botler/agent/src" && index(dep, "botler/agent/src/") != 1)) continue
         if (seen[pkg, dep]++) continue
         if (!((pkg, dep) in allow)) { printf "許していない import：%s → %s（layers.txt にない）\n", pkg, dep > "/dev/stderr"; bad = 1 }
       }
