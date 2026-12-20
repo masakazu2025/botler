@@ -14,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v7.1.0
-        if: hashFiles('agent/**/*.go') != ''
+        if: hashFiles('agent/src/**/*.go') != ''
         with:
           go-version: "1.10.8"
           cache: false
       - run: bash .github/scripts/go110.sh
-        if: hashFiles('agent/**/*.go') != ''
+        if: hashFiles('agent/src/**/*.go') != ''
