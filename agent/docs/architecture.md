@@ -6,13 +6,17 @@
 
 ```text
 agent/
-  main.go   起動。設定を読み、二重起動を防ぎ、REST の API を立ち上げる
-  config/   `botler.json` の読み込みと検証
-  win/      Windows に触る所（画面の撮影・`SendInput`・子プロセス）
-  tools/    各 tool の処理の本体
-  orch/     tool の実行制御（排他ロック・job）
-  rest/     REST のハンドラー（受けた JSON の検証・結果の POST）
-  fake/     テストダブル（偽の `Input`・`Shooter`。テストからだけ import する）
+  src/        Go のコード（import のパスは `botler/agent/src/...`）
+    main.go   起動。設定を読み、二重起動を防ぎ、REST の API を立ち上げる
+    config/   `botler.json` の読み込みと検証
+    win/      Windows に触る所（画面の撮影・`SendInput`・子プロセス）
+    tools/    各 tool の処理の本体
+    orch/     tool の実行制御（排他ロック・job）
+    rest/     REST のハンドラー（受けた JSON の検証・結果の POST）
+    fake/     テストダブル（偽の `Input`・`Shooter`。テストからだけ import する）
+  layers.txt  import してよい向き（下の「依存関係のルール」）
+  docs/       ドキュメント
+  botler.example.json, botler.rest.example.json  設定の例（`config` のテストも読む）
 ```
 
 ## レイヤー構成

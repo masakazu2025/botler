@@ -174,7 +174,7 @@ tool の実行時エラー（引数の不正を含む）は `202` で受け付�
 
 - `POST /commands` で受けたコマンドは、1 つずつ goroutine で並行に処理する。結果はコマンドの `id` で対応づけるので、返る順は送った順とは限らない
 - 画面入力を使う tool（click・press_key・focus_window）は、Agent 内の 1 つの排他ロック（mutex）を取ってから実行する。画面入力は同時に 1 つしか動かない
-- どの tool が画面入力を使うかは [`agent/orch/orch.go`](../../orch/orch.go) の `screenInputTools` で決める
+- どの tool が画面入力を使うかは [`agent/src/orch/orch.go`](../../src/orch/orch.go) の `screenInputTools` で決める
 
 ### 呼び出し順序
 

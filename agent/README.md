@@ -33,12 +33,12 @@ Windows の画面操作とコマンド実行を、LAN 内の Server から REST 
 
 ## ビルド
 
-Go 1.10 で、Windows 向けに作る。Go 1.10 にはモジュールがないので、`agent` を GOPATH の `src\botler\agent` に写してからビルドする（リポジトリの根で）。
+Go 1.10 で、Windows 向けに作る。Go 1.10 にはモジュールがないので、`agent` を GOPATH の `src\botler\agent` に写し、Go のコードがある `src` でビルドする（リポジトリの根で）。
 
 ```
 set GOPATH=<作業用のフォルダー>
 xcopy /E /I agent %GOPATH%\src\botler\agent
-cd /d %GOPATH%\src\botler\agent
+cd /d %GOPATH%\src\botler\agent\src
 set GOOS=windows
 set GOARCH=386
 set CGO_ENABLED=0
