@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 )
 
 // testServer は tool 1 つを名前で呼ぶ（main の callTool の代わり）。排他ロックは知らない。

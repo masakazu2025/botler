@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"botler/agent/config"
-	"botler/agent/orch"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/orch"
+	"botler/agent/src/tools"
 )
 
 // REST の API。取り決めは docs/api/README.md。tool は Orch.CallTool で動かす（画面の入力の排他ロック・並列のルールは orch/orch.go）。

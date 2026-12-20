@@ -1,6 +1,6 @@
 package tools
 
-import "botler/agent/win"
+import "botler/agent/src/win"
 
 // winAPI は Windows に触る一番小さな操作の集まり。判断（順番・待ち・やり直し・範囲の確かめ）はこの上の側に置く。
 // テストでは偽物に差し替える。本物は winReal（package win の関数を呼ぶだけ）。

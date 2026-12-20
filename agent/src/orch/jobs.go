@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"botler/agent/config"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/tools"
 )
 
 const (

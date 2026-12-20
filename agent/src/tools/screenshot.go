@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 )
 
 // Shooter は画面を撮る（Grab）のと、PNG にする（Encode）のを分けて持つ。テストでは差し替える。

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 )
 
 // fakeWin は winAPI の偽物。呼ばれた順を calls に残す。

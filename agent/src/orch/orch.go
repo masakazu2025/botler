@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"botler/agent/config"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/tools"
 )
 
 // Orch は tool を振り分けて動かす。ゼロ値ではなく New で作る。

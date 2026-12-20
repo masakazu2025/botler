@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"botler/agent/config"
-	"botler/agent/fake"
-	"botler/agent/orch"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/fake"
+	"botler/agent/src/orch"
+	"botler/agent/src/tools"
 )
 
 const testToken = "0123456789abcdefXYZ"

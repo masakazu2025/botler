@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 	"time"
 )
 

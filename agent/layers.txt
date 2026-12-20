@@ -1,9 +1,9 @@
 # パッケージ: import してよいパッケージ（botler/agent の中だけ。標準ライブラリは見ない）
 # 書いていない向きは禁止。.github/scripts/agent-layers.sh が go list と突き合わせる（#104）
-botler/agent: botler/agent/config botler/agent/orch botler/agent/rest botler/agent/tools botler/agent/win
-botler/agent/config:
-botler/agent/win:
-botler/agent/tools: botler/agent/win
-botler/agent/orch: botler/agent/config botler/agent/fake botler/agent/tools
-botler/agent/rest: botler/agent/config botler/agent/fake botler/agent/orch botler/agent/tools
-botler/agent/fake: botler/agent/tools
+botler/agent/src: botler/agent/src/config botler/agent/src/orch botler/agent/src/rest botler/agent/src/tools botler/agent/src/win
+botler/agent/src/config:
+botler/agent/src/win:
+botler/agent/src/tools: botler/agent/src/win
+botler/agent/src/orch: botler/agent/src/config botler/agent/src/fake botler/agent/src/tools
+botler/agent/src/rest: botler/agent/src/config botler/agent/src/fake botler/agent/src/orch botler/agent/src/tools
+botler/agent/src/fake: botler/agent/src/tools

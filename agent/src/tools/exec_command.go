@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"botler/agent/win"
+	"botler/agent/src/win"
 )
 
 const (

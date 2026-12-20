@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"botler/agent/config"
-	"botler/agent/fake"
-	"botler/agent/tools"
+	"botler/agent/src/config"
+	"botler/agent/src/fake"
+	"botler/agent/src/tools"
 	"time"
 )
 
